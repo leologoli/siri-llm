@@ -363,5 +363,12 @@ test("请求脚本（打包后）：首把 OpenAI 密钥失效后用第二把完
 	assert.equal(joinDeltas(parseFrames(next.response.body)).json.content, "备用密钥成功");
 	assert.deepEqual(up.requests.slice(2).map(r => r.headers.authorization), ["Bearer demo-backup"]);
 	assert.doesNotMatch(JSON.stringify([next, logs, [...surge.store]]), /demo-(primary|backup|unused)/);
+	const panel = await runBundle("SiriLLM.panel.js", { surge, logs, argument, trigger: "auto-interval" });
+	assert.match(panel.content, /3 把 · 当前 Key 2/);
+	assert.match(panel.content, /Key 1  请求 1 · 失败 1/);
+	assert.match(panel.content, /Key 2  请求 2 · 失败 0/);
+	assert.match(panel.content, /Key 3  请求 0 · 失败 0/);
+	assert.doesNotMatch(panel.content, /demo-/);
+	assert.equal(up.requests.length, 3, "读取统计不会测试模型");
 	assert.equal(surge.done.length, 1);
 });

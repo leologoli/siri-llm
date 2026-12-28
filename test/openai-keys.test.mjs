@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { surge } from "./surge-global.mjs";
 import { resolveConfig } from "../src/config.mjs";
 import { generateImage } from "../src/image.mjs";
+import { openAIKeyStats } from "../src/key-cache.mjs";
 import { callModel, fetchWithKeys } from "../src/llm.mjs";
 import { listModels } from "../src/models.mjs";
 import { renderPanel } from "../src/panel.mjs";
 import { readSettings } from "../src/settings.mjs";
 import { handleApi } from "../src/web-api.mjs";
 import { stubHttp } from "./helpers.mjs";
+import { openPanel } from "./panel-harness.mjs";
 
 test.beforeEach(() => surge.reset());
 
@@ -93,6 +95,7 @@ test("列模型和绘图也能自动切换，每次只发送当前密钥", async
 	assert.deepEqual(auth(post), ["Bearer second", "Bearer first"]);
 	await listModels(cfg);
 	assert.equal(auth(get).at(-1), "Bearer first");
+	assert.deepEqual(openAIKeyStats(cfg).items, [{ requests: 3, failures: 1 }, { requests: 2, failures: 1 }]);
 });
 
 test("从上次成功的密钥开始，故障时循环一轮，全失败不覆盖上次成功位置", async t => {
@@ -141,6 +144,7 @@ test("HTTP 200 中的错误和空回答不替换原本成功的密钥", async t 
 	assert.equal((await callModel(cfg, [])).text, "");
 	await callModel(cfg, []);
 	assert.deepEqual(auth(seen), ["Bearer aa", "Bearer bb", "Bearer bb", "Bearer cc", "Bearer bb", "Bearer cc", "Bearer bb"]);
+	assert.deepEqual(openAIKeyStats(cfg).items, [{ requests: 1, failures: 1 }, { requests: 4, failures: 2 }, { requests: 2, failures: 2 }]);
 });
 
 test("读取或保存密钥位置失败时，请求仍能成功", async t => {
@@ -151,4 +155,55 @@ test("读取或保存密钥位置失败时，请求仍能成功", async t => {
 	const seen = stubHttp(t, "post", (_, done, n) => respond(done, n === 1 ? 401 : 200, answer));
 	assert.equal((await callModel(config("aa|bb"), [])).text, "pong");
 	assert.deepEqual(auth(seen), ["Bearer aa", "Bearer bb"]);
+});
+
+test("统计跟随密钥，重排后仍能区分，未尝试的密钥保持零次", async t => {
+	const cfg = config("first|second|third");
+	stubHttp(t, "post", (_, done, n) => {
+		if (n === 1) return done("network timeout");
+		respond(done, n === 2 ? 200 : 400, answer);
+	});
+	await callModel(cfg, []);
+	await assert.rejects(callModel(cfg, []), /400/);
+	assert.deepEqual(openAIKeyStats(cfg), { current: 2, items: [{ requests: 1, failures: 1 }, { requests: 2, failures: 1 }, { requests: 0, failures: 0 }] });
+	const changed = config("second|new|first");
+	assert.deepEqual(openAIKeyStats(changed), { current: 1, items: [{ requests: 2, failures: 1 }, { requests: 0, failures: 0 }, { requests: 1, failures: 1 }] });
+	assert.doesNotMatch(JSON.stringify([...surge.store]), /first|second|third/);
+	assert.equal(openAIKeyStats(resolveConfig({ GrokKey: "first" })), null);
+	assert.deepEqual(openAIKeyStats(resolveConfig({ GrokKey: "g", ImageProvider: "openai", OpenAIKey: "first|second|third" })), openAIKeyStats(cfg));
+});
+
+test("单把 OpenAI 密钥遇到断连自动重试时两次都统计", async t => {
+	const cfg = config("singleKey");
+	stubHttp(t, "post", (_, done, n) => n === 1 ? done("connection reset") : respond(done, 200, answer));
+	await callModel(cfg, []);
+	assert.deepEqual(openAIKeyStats(cfg), { current: 1, items: [{ requests: 2, failures: 1 }] });
+});
+
+test("网页概览标出当前密钥，测试后自动更新，刷新不发请求，清零保留当前编号", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "firstSecret|secondSecret|unusedSecret" } });
+	const title = "OpenAI 密钥";
+	const current = key => panel.row(title, key).querySelector(".badge")?.textContent;
+	assert.equal(current("Key 1"), "当前");
+	assert.equal(panel.value(title, "Key 2"), "请求 0 · 失败 0");
+	const calls = stubHttp(t, "post", (_, done, n) => respond(done, n === 1 ? 401 : 200, answer));
+	panel.button("测试连接").click();
+	await panel.settle();
+	assert.equal(current("Key 1"), undefined);
+	assert.equal(current("Key 2"), "当前");
+	assert.equal(panel.value(title, "Key 1"), "请求 1 · 失败 1");
+	assert.equal(panel.value(title, "Key 2"), "请求 1 · 失败 0");
+	assert.doesNotMatch(panel.app.textContent, /Secret/);
+	panel.cardButton(title, "刷新").click();
+	await panel.settle();
+	assert.equal(calls.length, 2);
+	panel.cardButton("维护", "清除统计").click();
+	assert.match(panel.dialog().textContent, /密钥统计也会清零/);
+	panel.answer("清除");
+	await panel.settle();
+	panel.go("概览");
+	await panel.settle();
+	assert.equal(current("Key 2"), "当前");
+	for (const key of ["Key 1", "Key 2", "Key 3"]) assert.equal(panel.value(title, key), "请求 0 · 失败 0");
+	assert.equal(calls.length, 2);
 });

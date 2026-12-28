@@ -400,6 +400,19 @@ export function client(boot) {
 		);
 	};
 
+	const keyStatsCard = () => {
+		const usage = view.keyStats;
+		if (!usage) return null;
+		return card(
+			{ title: "OpenAI 密钥", hint: "按实际请求统计，含重试和测试。", action: linkButton("刷新", reloadStatus) },
+			list(usage.items.map(({ requests, failures }, i) => row(
+				label("Key " + (i + 1)),
+				i + 1 === usage.current ? badge("当前", "accent") : null,
+				h("span", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
+			))),
+		);
+	};
+
 	const takeoverCard = () =>
 		card(
 			{ title: "接管状态", action: linkButton("管理", () => go("features")) },
@@ -931,14 +944,14 @@ export function client(boot) {
 
 	/** 页面 → 里面的卡片（id 就是 renderOne 用的名字） */
 	const PAGES = [
-		{ id: "overview", label: "概览", glyph: "home", cards: ["hero", "stats", "takeover", "history"] },
+		{ id: "overview", label: "概览", glyph: "home", cards: ["hero", "keyStats", "stats", "takeover", "history"] },
 		{ id: "models", label: "模型", glyph: "cpu", cards: ["model", "search", "test", "image"] },
 		{ id: "prompts", label: "提示词", glyph: "text", cards: ["prompt:SystemPrompt", "prompt:ComposePrompt", "prompt:VisionPrompt"] },
 		{ id: "features", label: "接管", glyph: "toggle", cards: ["intro", "feature:vision", "feature:compose", "feature:chat", "feature:account"] },
 		{ id: "settings", label: "设置", glyph: "sliders", cards: ["look", "general", "maintenance", "about"] },
 	];
 
-	const BUILDERS = { hero: heroCard, stats: statsCard, takeover: takeoverCard, history: historyCard, model: modelCard, search: searchCard, test: testCard, image: imageCard, intro: introCard, look: lookCard, general: generalCard, maintenance: maintenanceCard, about: aboutCard };
+	const BUILDERS = { hero: heroCard, keyStats: keyStatsCard, stats: statsCard, takeover: takeoverCard, history: historyCard, model: modelCard, search: searchCard, test: testCard, image: imageCard, intro: introCard, look: lookCard, general: generalCard, maintenance: maintenanceCard, about: aboutCard };
 
 	/** 按 id 生成一张卡片 */
 	const build = id => {
@@ -1013,6 +1026,7 @@ export function client(boot) {
 	/** 换到另一个页面。草稿不受影响 */
 	function go(id) {
 		ui.page = id;
+		if (id === "overview" && view.keyStats) reloadStatus();
 		renderChrome();
 		renderPage();
 		if (typeof window !== "undefined") window.scrollTo(0, 0);
@@ -1088,8 +1102,8 @@ export function client(boot) {
 
 	/** 把接口返回的运行信息放进 view，并重画受影响的卡片（不动设置项，不打断正在输入的内容） */
 	function applyRuntime(result) {
-		Object.assign(view, { status: result.status, config: result.config, stats: result.stats, history: result.history });
-		for (const id of ["hero", "stats", "takeover", "history"]) renderOne(id);
+		Object.assign(view, { status: result.status, config: result.config, stats: result.stats, keyStats: result.keyStats, history: result.history });
+		for (const id of ["hero", "keyStats", "stats", "takeover", "history"]) renderOne(id);
 		chrome.header.replaceChildren(...headerKids());
 	}
 
@@ -1138,7 +1152,8 @@ export function client(boot) {
 	}
 
 	async function clearStats() {
-		if (!(await ask("清除统计", "清除累计次数、请求记录、最近一次请求和测试结果？", { confirm: "清除" }))) return;
+		const message = "清除累计次数、请求记录、最近一次请求和测试结果？" + (view.keyStats ? "密钥统计也会清零，当前密钥保持不变。" : "");
+		if (!(await ask("清除统计", message, { confirm: "清除" }))) return;
 		const result = await api("clear-stats");
 		if (!result.ok) return toast(result.error, "bad");
 		ui.testResult = null;

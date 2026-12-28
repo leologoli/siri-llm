@@ -128,12 +128,20 @@ These are all OpenAI-compatible APIs. Set `Provider` to `relay`, and fill in the
 
 ## OpenAI key failover
 
-Choose the built-in ChatGPT provider (`Provider=openai`). Enter a single key or a list such as `sk-first|sk-second|sk-third` in the panel or in `OpenAIKey`. A saved panel value takes precedence over module arguments. The panel shows only the count for multiple keys. Enter the full list when editing it.
+Choose the built-in ChatGPT provider (`Provider=openai`). Enter a single key or a list such as `sk-first|sk-second|sk-third` in the panel or in `OpenAIKey`. A saved panel value takes precedence over module arguments. The saved key field shows only the number of keys. Enter the full list when editing it.
 
 - The first call starts with the first key. Later calls start with the last successful key and wrap around on failure. Each distinct nonempty key is tried at most once per round. If all attempts fail, the previous preference stays in place.
 - The preference stores just a list fingerprint and the successful position locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. Relay and custom provider settings are unchanged.
 - Network failures, timeouts, HTTP 401, 402, 403, 408, 429, 5xx and specific 400 or 404 errors for invalid keys, exhausted quota or unavailable models trigger failover. Other request validation errors return immediately.
 - All attempts share one timeout budget. A timed-out request may still run on the server and incur charges alongside the next attempt. Keys sharing a project may also share quota limits.
+
+### Reading key statistics
+
+The Surge panel and the OpenAI card on the web overview number unique keys from 1 in their configured order. The current key is the one tried first on the next call. Key counts follow each key when you reorder the list.
+
+Each completed OpenAI request counts separately, including retries, connection tests, model lists and image calls. Failures are part of the request count and include network errors, HTTP errors, malformed and empty responses. If Key 1 fails and Key 2 succeeds, both get one request and only Key 1 gets a failure. Refresh on the web card reads local data. The Surge refresh button still runs a connection test.
+
+Counts start locally with version 1.7.3. Clearing statistics resets the counters for all keys, including removed keys, and keeps the preferred key.
 
 ## Custom Providers
 

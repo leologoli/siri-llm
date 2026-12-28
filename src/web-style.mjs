@@ -96,7 +96,7 @@ button.row{border:0;background:none;text-align:left}
 .row>.label{flex:0 0 6.8em}
 .value{flex:1;min-width:0;text-align:right;font-size:14.5px;color:var(--muted);overflow-wrap:anywhere;white-space:pre-line}
 .value.good{color:var(--good)}
-.value.bad{color:var(--bad)}
+.value.bad,.value .bad{color:var(--bad)}
 .row input[type=text],.search{display:block;flex:1;width:100%;min-width:0;height:44px;padding:0 2px;border:0;border-radius:0;outline:0;background:transparent;color:var(--text);font-size:16px;-webkit-appearance:none;appearance:none}
 .row input[type=text]{margin:-6px 0}
 .search{margin:0 0 12px;padding:0 12px;border:.5px solid var(--line-strong);border-radius:9px;background:var(--field)}

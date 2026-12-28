@@ -9,6 +9,7 @@ import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, pa
 import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
 import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
+import { clearKeyStats, openAIKeyStats } from "./key-cache.mjs";
 import { failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
@@ -148,6 +149,7 @@ export function buildView() {
 		thinkingCatalog: THINKING_CATALOG,
 		features,
 		stats,
+		keyStats: openAIKeyStats(cfg),
 		imageTasks: imageTasks(resolveImageConfig(args)),
 		history: records.map(describeEntry),
 		config: summarize(cfg, resolveImageConfig(args)),
@@ -299,6 +301,7 @@ const ACTIONS = {
 	/** 清除累计次数、最近一次请求和测试结果 */
 	"clear-stats": () => {
 		resetStats();
+		clearKeyStats();
 		return buildView();
 	},
 };

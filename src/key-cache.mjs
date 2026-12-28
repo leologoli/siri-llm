@@ -30,3 +30,52 @@ export function keyPreference(keys) {
 		},
 	};
 }
+
+const KEY_STATS = "SiriLLMOpenAIKeyStats";
+
+// 统计跟随密钥而非列表位置，重新排序后不会把旧计数算到另一把密钥上。
+const keyId = key => `k${fingerprint(key)}-${fingerprint([...key].reverse().join(""))}`;
+const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+
+function readCounts() {
+	const data = Storage.getItem(KEY_STATS);
+	return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+}
+
+function countsFor(data, id) {
+	const item = data[id];
+	const requests = count(item?.requests);
+	return { requests, failures: Math.min(requests, count(item?.failures)) };
+}
+
+/** 每个已完成的 OpenAI HTTP 尝试记一次，随用随读，避免用发请求前的旧快照覆盖后续更新。 */
+export function recordKeyAttempt(key, ok) {
+	try {
+		const data = readCounts();
+		const id = keyId(key);
+		const item = countsFor(data, id);
+		item.requests++;
+		if (!ok) item.failures++;
+		data[id] = item;
+		Storage.setItem(KEY_STATS, data);
+	} catch {
+		// 统计不可用不影响请求或切换。
+	}
+}
+
+/** 只把从 1 开始的当前编号和各行数字交给面板。 */
+export function openAIKeyStats(cfg) {
+	const source = cfg.provider === "openai" ? cfg : cfg.image;
+	if (source?.provider !== "openai" || !source.key) return null;
+	const keys = source.keys ?? [source.key];
+	try {
+		const data = readCounts();
+		return { current: source.keys ? keyPreference(keys).start + 1 : 1, items: keys.map(key => countsFor(data, keyId(key))) };
+	} catch {
+		return null;
+	}
+}
+
+export function clearKeyStats() {
+	Storage.removeItem(KEY_STATS);
+}

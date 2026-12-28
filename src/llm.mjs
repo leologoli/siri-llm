@@ -1,7 +1,7 @@
 import { USER_AGENT } from "./constants.mjs";
 import { fetch, wait } from "./deps.mjs";
 import { headerOf } from "./headers.mjs";
-import { keyPreference } from "./key-cache.mjs";
+import { keyPreference, recordKeyAttempt } from "./key-cache.mjs";
 import { log } from "./log.mjs";
 import { describeNow } from "./now.mjs";
 import { DEFAULT_AZURE_VERSION } from "./urls.mjs";
@@ -57,32 +57,71 @@ const MIN_RETRY_SECONDS = 10;
  * @param {object} request 交给 fetch 的请求，timeout 单位是秒
  * @param {() => number} [now] 当前毫秒时间，供测试注入
  * @param {(ms:number) => Promise<void>} [pause] 等待一会儿，供测试注入
+ * @param {Function} [send] 发送单次请求，便于逐次统计自动重试
  * @returns {Promise<object>} 响应
  */
-export async function fetchWithRetry(request, now = Date.now, pause = wait) {
+export async function fetchWithRetry(request, now = Date.now, pause = wait, send = fetch) {
 	const started = now();
 	const secondsLeft = () => Math.floor(((Number(request.timeout) || 0) * 1000 - (now() - started)) / 1000);
 	let response;
 	let left;
 	try {
-		response = await fetch(request);
+		response = await send(request);
 	} catch (error) {
 		left = secondsLeft();
 		if (!DROPPED.test(failureText(error)) || left < MIN_RETRY_SECONDS) throw error;
-		return fetch({ ...request, timeout: left });
+		return send({ ...request, timeout: left });
 	}
 	if (response.status !== BUSY_STATUS) return response;
 	left = secondsLeft();
 	if (left < MIN_RETRY_SECONDS) return response;
 	log.info(`上游回 ${BUSY_STATUS}（太忙），${BUSY_PAUSE_MS / 1000} 秒后重发一次`);
 	await pause(BUSY_PAUSE_MS);
-	return fetch({ ...request, timeout: left - BUSY_PAUSE_MS / 1000 });
+	return send({ ...request, timeout: left - BUSY_PAUSE_MS / 1000 });
 }
 
-/** 只对内置 OpenAI 多密钥启用。共用一个截止时间，给后续密钥留出时间，每把最多发一次。 */
+/** 网络和 HTTP 错误当场记失败。2xx 等解析后再记，避免把错误正文计为成功。 */
+async function sendOpenAI(request, key, remember) {
+	let response;
+	try {
+		response = await fetch(request);
+	} catch (error) {
+		recordKeyAttempt(key, false);
+		throw error;
+	}
+	if (response.status < 200 || response.status >= 300) {
+		recordKeyAttempt(key, false);
+		return response;
+	}
+	return {
+		...response,
+		finishKey(ok) {
+			recordKeyAttempt(key, ok);
+			if (ok) remember?.();
+		},
+	};
+}
+
+/** 对话、模型列表和绘图共用。解析抛错或响应为空时只记一次失败。 */
+export function parseServiceResponse(response, parse, valid = () => true) {
+	let ok = false;
+	try {
+		const result = parse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+		ok = Boolean(valid(result));
+		return result;
+	} finally {
+		response.finishKey?.(ok);
+	}
+}
+
+/** 内置 OpenAI 多密钥共用一个截止时间。单密钥保留原来的重试策略。 */
 export async function fetchWithKeys(source, request, single = fetchWithRetry, now = Date.now) {
 	const { keys } = source;
-	if (source.provider !== "openai" || !keys) return single(request);
+	if (source.provider !== "openai" || !source.key) return single(request);
+	if (!keys) {
+		const send = req => sendOpenAI(req, source.key);
+		return single === fetchWithRetry ? fetchWithRetry(request, now, wait, send) : send(request);
+	}
 	const deadline = now() + request.timeout * 1000;
 	const preference = keyPreference(keys);
 	let reason;
@@ -97,15 +136,14 @@ export async function fetchWithKeys(source, request, single = fetchWithRetry, no
 		const headers = { ...request.headers, Authorization: `Bearer ${key}` };
 		let response;
 		try {
-			response = await fetch({ ...request, headers, timeout });
+			response = await sendOpenAI({ ...request, headers, timeout }, key, () => preference.remember(index));
 		} catch {
 			// 网络错误可能包含请求头，不回显到日志和面板。
 			reason = "网络错误或超时";
 			continue;
 		}
 		const status = Number(response.status);
-		// HTTP 200 也可能是错误或空响应。调用方解析成功后再记住这把密钥。
-		if (status >= 200 && status < 300) return { ...response, rememberKey: () => preference.remember(index) };
+		if (status >= 200 && status < 300) return response;
 		const keyError = [400, 404].includes(status) && /"(?:model_not_found|billing_hard_limit_reached|insufficient_quota|invalid_api_key)"/.test(response.body);
 		if (!keyError && ![401, 402, 403, 408, 429].includes(status) && status < 500) return response;
 		reason = `HTTP ${status}`;
@@ -546,7 +584,5 @@ export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeou
 	} catch (error) {
 		throw new UpstreamError(`连不上模型服务：${failureText(error)}`);
 	}
-	const result = parseResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
-	if (result.text.trim() || result.toolCalls.length) response.rememberKey?.();
-	return result;
+	return parseServiceResponse(response, parseResponse, result => result.text.trim() || result.toolCalls.length);
 }

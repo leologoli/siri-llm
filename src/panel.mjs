@@ -1,6 +1,7 @@
 import { getBalance } from "./balance.mjs";
 import { maskKey, resolveConfig } from "./config.mjs";
 import { time } from "./deps.mjs";
+import { openAIKeyStats } from "./key-cache.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { loadArgs } from "./settings.mjs";
 import { readState, recordTest } from "./state.mjs";
@@ -62,7 +63,7 @@ export function describeTotal(state) {
 const imageLine = image => (!image ? "未启用" : image.ok ? `${image.label}${SEPARATOR}${image.model}` : `配置有误：${image.error}`);
 
 /**
- * 生成面板内容。纯函数，不读写任何外部状态。
+ * 生成面板内容，读取本地密钥统计。
  * @param {object} cfg resolveConfig 的结果（成功或失败都可以）
  * @param {{last?:object,test?:object,ok?:number,fail?:number}} state readState 的结果
  * @param {string} [balance] 余额文本；这家服务商查不到余额时不传
@@ -73,8 +74,13 @@ export function renderPanel(cfg, state, balance) {
 	// 测试结果只对当时的服务商和模型有效，换了就不显示
 	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : undefined;
 	const rows = [row("对话", cfg.label ? `${cfg.label}${SEPARATOR}${cfg.model}` : "还没选好服务商")];
+	const usage = openAIKeyStats(cfg);
 	if (cfg.ok) {
-		rows.push(row("密钥", cfg.keys ? `${cfg.keys.length} 把` : cfg.key ? maskKey(cfg.key) : "未填（自己搭的中转可以不填）"));
+		if (!usage || cfg.provider !== "openai") rows.push(row("密钥", cfg.keys ? `${cfg.keys.length} 把` : cfg.key ? maskKey(cfg.key) : "未填（自己搭的中转可以不填）"));
+		if (usage) {
+			rows.push(row(cfg.provider === "openai" ? "密钥" : "绘图密钥", `${usage.items.length} 把 · 当前 Key ${usage.current}`));
+			usage.items.forEach(({ requests, failures }, i) => rows.push(row(`Key ${i + 1}`, `请求 ${requests} · 失败 ${failures}`)));
+		}
 		if (balance) rows.push(row("余额", balance));
 		rows.push(row("绘图", imageLine(cfg.image)));
 	} else {

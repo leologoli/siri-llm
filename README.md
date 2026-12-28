@@ -29,7 +29,7 @@ Gemini、ChatGPT 和 Grok 可以基于你发来的照片或刚画的图改图。
 装好并开启 MITM 后，打开 iOS 设置 → 千问 → 反馈与申诉，浏览器会直接打开设置面板。
 模型、密钥、提示词和每一项开关都在里面改，Surge、Loon、Stash 也可以在模块 / 插件 / 覆写参数里填。
 
-本分支支持 **OpenAI 多密钥自动切换**。选择 ChatGPT，在「密钥」或 `OpenAIKey` 中按优先顺序填写 `sk-first|sk-second|sk-third`。优先使用上次成功的密钥，失败后按顺序切换，最后一把失败后回到第一把。详见[使用说明](docs/USAGE.md#openai-多密钥)。
+本分支支持 **OpenAI 多密钥自动切换**。选择 ChatGPT，在「密钥」或 `OpenAIKey` 中按优先顺序填写 `sk-first|sk-second|sk-third`。优先使用上次成功的密钥，失败后按顺序切换，最后一把失败后回到第一把。Surge 面板和网页「概览」会标出当前优先使用的 Key，并列出每把 Key 的请求次数和失败次数。详见[使用说明](docs/USAGE.md#openai-多密钥)。
 
 ## 安装
 
