@@ -89,9 +89,13 @@ export function parseArgument(raw) {
 /** OpenAI 的多把密钥按填写顺序去重。请求构造器只接触第一把，备用密钥由发送层逐一使用。 */
 export const openAIKeys = raw => [...new Set(raw.split(/[|,\uFF0C\r\n]/).map(part => part.trim().replace(/^Bearer\s+/i, "")).filter(Boolean))];
 
-function credentials(name, raw) {
-	if (name !== "openai") return { key: raw.replace(/^Bearer\s+/i, "") };
-	const keys = openAIKeys(raw);
+/** 模块参数是固定的，网页面板可以动态增加任意行。第一项沿用旧名字。 */
+export const OPENAI_SLOTS = ["OpenAIKey", "OpenAIKey2", "OpenAIKey3", "OpenAIKey4", "OpenAIKey5"];
+export const moduleKeys = read => openAIKeys(OPENAI_SLOTS.map(read).join("|"));
+
+function credentials(name, read) {
+	if (name !== "openai") return { key: read(`${PROVIDERS[name].arg}Key`).replace(/^Bearer\s+/i, "") };
+	const keys = moduleKeys(read);
 	return { key: keys[0] ?? "", ...(keys.length > 1 && { keys }) };
 }
 
@@ -130,7 +134,7 @@ function resolveImage(args) {
 	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：${IMAGE_PROVIDERS.join("、")}，留空表示不画图。` };
 
 	const model = text("ImageModel") || preset.image.model;
-	const auth = credentials(name, text(`${preset.arg}Key`));
+	const auth = credentials(name, text);
 	const baseURL = name === "relay" ? normalizeRelayURL(text("RelayURL")) : preset.baseURL;
 	const failed = error => ({ ok: false, error, label: preset.label });
 	if (!baseURL) return failed("画图用的中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
@@ -192,7 +196,7 @@ export function resolveImageConfig(args) {
 function resolveBuiltin(name, text) {
 	const preset = PROVIDERS[name];
 	const model = text(`${preset.arg}Model`) || preset.model;
-	const auth = credentials(name, text(`${preset.arg}Key`));
+	const auth = credentials(name, text);
 	const failed = error => ({ ok: false, error, provider: name, label: preset.label, model });
 	const body = preset.body?.(model) ?? {};
 

@@ -3,13 +3,13 @@ import { ARGUMENTS } from "./arguments.mjs";
 import { cachedBalance, getBalance, supportsBalance } from "./balance.mjs";
 import { bytesToBase64 } from "./bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
-import { TIMEOUT, defaultSystemPrompt, maskKey, openAIKeys, resolveConfig, resolveImageConfig } from "./config.mjs";
+import { OPENAI_SLOTS, TIMEOUT, defaultSystemPrompt, maskKey, openAIKeys, resolveConfig, resolveImageConfig } from "./config.mjs";
 import { USER_AGENT } from "./constants.mjs";
 import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, parseProviderId } from "./custom.mjs";
 import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
 import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
-import { clearKeyStats, openAIKeyStats } from "./key-cache.mjs";
+import { clearKeyStats, fingerprint, openAIKeyStats } from "./key-cache.mjs";
 import { failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
@@ -89,6 +89,8 @@ export function buildView() {
 	const values = {};
 	const secrets = {};
 	for (const { name, value } of ARGUMENTS) {
+		// 模块的备用格已在 loadArgs 合并，不能以普通设置的形式回传。
+		if (name !== "OpenAIKey" && OPENAI_SLOTS.includes(name)) continue;
 		if (SECRET_NAMES.has(name)) {
 			const raw = args[name] ?? "";
 			const keys = name === "OpenAIKey" ? openAIKeys(raw) : [raw.replace(/^Bearer\s+/i, "")];
@@ -150,6 +152,7 @@ export function buildView() {
 		features,
 		stats,
 		keyStats: openAIKeyStats(cfg),
+		keyEditor: keyEditor(openAIKeys(args.OpenAIKey ?? "")),
 		imageTasks: imageTasks(resolveImageConfig(args)),
 		history: records.map(describeEntry),
 		config: summarize(cfg, resolveImageConfig(args)),
@@ -163,6 +166,24 @@ export function buildView() {
 	};
 }
 
+// 页面只收到数量和版本号。保留的行用原下标引用，替换和新增的行才提交密钥。
+const keyEditor = keys => ({ count: keys.length, revision: fingerprint(keys.join("|")) });
+
+function panelValues(input, args) {
+	const change = input?.OpenAIKey;
+	if (!change || typeof change !== "object" || Array.isArray(input)) return normalizeValues(input);
+	const keys = openAIKeys(args.OpenAIKey ?? "");
+	if (!Array.isArray(change.rows)) throw new ApiError("密钥列表格式不对。");
+	if (change.revision !== keyEditor(keys).revision) throw new ApiError("密钥列表已更新，请刷新页面后重试。", 409);
+	const next = change.rows.map((entry, index) => {
+		if (Number.isInteger(entry) && entry >= 0 && entry < keys.length) return keys[entry];
+		if (typeof entry !== "string" || !entry.trim() || /[|,\uFF0C\r\n]/.test(entry)) throw new ApiError(`Key ${index + 1} 请只填一把密钥。`);
+		return entry.trim().replace(/^Bearer\s+/i, "");
+	});
+	if (new Set(next).size !== next.length) throw new ApiError("密钥重复，请检查各行。");
+	return normalizeValues({ ...input, OpenAIKey: next.join("|") });
+}
+
 /**
  * 把面板里还没保存的修改盖在当前设置上，得到「现在保存会是什么样」的参数。
  * @param {unknown} values 草稿：名称 → 用户填的文字
@@ -170,9 +191,10 @@ export function buildView() {
  * @throws {ApiError} 草稿里有不合规矩的值时
  */
 function draftArgs(values) {
-	const { values: clean, errors } = normalizeValues(values ?? {});
+	const args = loadArgs();
+	const { values: clean, errors } = panelValues(values ?? {}, args);
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
-	return { ...loadArgs(), ...clean };
+	return { ...args, ...clean };
 }
 
 /**
@@ -201,7 +223,7 @@ function withPlaceholderModels(args) {
  * @throws {ApiError} 有不合规矩的值时（一项都不保存）
  */
 function save({ set = {}, remove = [] }) {
-	const { values, errors } = normalizeValues(set);
+	const { values, errors } = panelValues(set, loadArgs());
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
 	if (!Array.isArray(remove) || remove.some(name => !isSettingName(name))) throw new ApiError("要恢复的设置项不对。");
 	saveSettings({ set: values, remove });

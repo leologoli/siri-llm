@@ -85,7 +85,7 @@ These arguments can also be changed in the [settings panel](#settings-panel); it
 | `Provider` | Which provider to use: `grok` / `claude` / `openai` / `gemini` / `deepseek` / `relay` |
 | `GrokKey`, `GrokModel` | Grok API key and model name |
 | `ClaudeKey`, `ClaudeModel` | Claude API key and model name |
-| `OpenAIKey`, `OpenAIModel` | GPT API key and model name |
+| `OpenAIKey`, `OpenAIKey2` through `OpenAIKey5`, `OpenAIModel` | GPT API keys (one per field) and model name |
 | `GeminiKey`, `GeminiModel` | Gemini API key and model name |
 | `DeepSeekKey`, `DeepSeekModel` | DeepSeek API key and model name |
 | `RelayURL`, `RelayKey`, `RelayModel`, `RelayFormat` | General relay: URL, key, model name, and format (`openai`, `responses`, or `anthropic`) |
@@ -128,7 +128,9 @@ These are all OpenAI-compatible APIs. Set `Provider` to `relay`, and fill in the
 
 ## OpenAI key failover
 
-Choose the built-in ChatGPT provider (`Provider=openai`). Enter a single key or a list such as `sk-first|sk-second|sk-third` in the panel or in `OpenAIKey`. A saved panel value takes precedence over module arguments. The saved key field shows only the number of keys. Enter the full list when editing it.
+Choose ChatGPT in the model settings. Enter one key per field. Use 添加密钥 to add a field or 删除 to remove a row. Type a replacement only in the row you want to change. Blank saved rows keep their original keys. Select 保存 to apply your changes or 放弃 to discard them. OpenAI image generation uses the same keys. If only images use OpenAI, edit the rows in the image settings.
+
+Surge, Loon and Stash provide five separate fields, `OpenAIKey` and `OpenAIKey2` through `OpenAIKey5`. Empty fields are skipped. The web panel supports additional rows and automatically displays older combined lists as separate rows. A list saved in the panel replaces the entire module list, including when you explicitly remove all keys.
 
 - The first call starts with the first key. Later calls start with the last successful key and wrap around on failure. Each distinct nonempty key is tried at most once per round. If all attempts fail, the previous preference stays in place.
 - The preference stores just a list fingerprint and the successful position locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. Relay and custom provider settings are unchanged.

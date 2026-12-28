@@ -1,15 +1,17 @@
-import { DEFAULT_ACCOUNT_TEXT } from "./config.mjs";
+import { DEFAULT_ACCOUNT_TEXT, OPENAI_SLOTS } from "./config.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS } from "./providers.mjs";
 
 /**
- * 官方服务商的「密钥 + 模型名」两个参数。
+ * 官方服务商的「密钥 + 模型名」参数。
  * @param {string} id PROVIDERS 里的名称
- * @returns {{name:string,value:string,desc:string[]}[]} 两个参数的定义
+ * @returns {{name:string,value:string,desc:string[]}[]} 参数的定义
  */
 const official = id => {
 	const { arg, label, model } = PROVIDERS[id];
 	return [
-		{ name: `${arg}Key`, value: "", desc: [`[${label}] 密钥`, "在官方开发者平台创建，网页版的订阅登录不能用。", ...(id === "openai" ? ["多把密钥用 | 分隔，优先用上次成功的，失败后按顺序循环切换。"] : [])] },
+		...(id === "openai"
+			? OPENAI_SLOTS.map((name, index) => ({ name, value: "", desc: [`[${label}] Key ${index + 1}`, index ? "可选，每格填写一把备用密钥。" : "每格填写一把密钥。更多密钥可在设置面板中添加。"] }))
+			: [{ name: `${arg}Key`, value: "", desc: [`[${label}] 密钥`, "在官方开发者平台创建，网页版的订阅登录不能用。"] }]),
 		{ name: `${arg}Model`, value: model, desc: [`[${label}] 模型名称`, "改成你的账号能用的模型。"] },
 	];
 };

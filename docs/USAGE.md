@@ -85,7 +85,7 @@ security dump-trust-settings -d
 | `Provider` | 现在用哪一家：`grok` / `claude` / `openai` / `gemini` / `deepseek` / `relay` |
 | `GrokKey`、`GrokModel` | Grok 的密钥和模型名 |
 | `ClaudeKey`、`ClaudeModel` | Claude 的密钥和模型名 |
-| `OpenAIKey`、`OpenAIModel` | GPT 的密钥和模型名 |
+| `OpenAIKey`、`OpenAIKey2` 至 `OpenAIKey5`、`OpenAIModel` | GPT 的密钥和模型名，每格一把 |
 | `GeminiKey`、`GeminiModel` | Gemini 的密钥和模型名 |
 | `DeepSeekKey`、`DeepSeekModel` | DeepSeek 的密钥和模型名 |
 | `RelayURL`、`RelayKey`、`RelayModel`、`RelayFormat` | 普通中转：地址、密钥、模型名、格式（`openai`、`responses` 或 `anthropic`） |
@@ -128,7 +128,9 @@ security dump-trust-settings -d
 
 ## OpenAI 多密钥
 
-选择内置 ChatGPT（`Provider=openai`），在面板的「密钥」或模块的 `OpenAIKey` 里用半角竖线分隔多把密钥，例如 `sk-first|sk-second|sk-third`。单把密钥的配置不变。面板里已保存的值优先于模块参数，修改时请填入完整列表。保存多把后输入框只显示数量。
+在网页「模型 → 对话模型」选择 ChatGPT。每行填写一把密钥，点「添加密钥」增加输入框。要修改已保存的密钥，只需在对应行输入新值，其他行留空保留。点「删除」移除该行，点「保存」生效，点「放弃」可撤销未保存的修改。只用 OpenAI 绘图时，输入框在「绘图」里。对话和绘图都用 OpenAI 时，共用同一组密钥。
+
+Surge、Loon 和 Stash 的参数提供五个独立输入框，第一格沿用 `OpenAIKey`，其余为 `OpenAIKey2` 至 `OpenAIKey5`。未填写的输入框会跳过。需要更多密钥时可在网页面板中继续添加。旧版合并填写的值可以直接读取，网页面板会自动分行。网页保存的整组密钥优先于模块参数，包括明确删除全部密钥的情况。
 
 - 首次从第一把开始，之后优先用上次成功的密钥。例如第二把成功，下次直接用第二把，失败后尝试第三把，再回到第一把。空项和重复项会被忽略。每轮每把最多尝试一次，全部失败时保留原记录。
 - 本地只额外记录密钥列表的指纹和成功位置。列表内容或顺序改变后，从新列表的第一把开始。对话、写作、识图、连接测试、模型列表和内置 OpenAI 绘图共用这条记录。中转和自定义服务商沿用原来的配置。

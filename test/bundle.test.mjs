@@ -206,7 +206,7 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	});
 	t.after(() => up.close());
 	const surge = createSurge();
-	const args = { Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m1", RelayKey: "bundle-secret-key" };
+	const args = { Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m1", RelayKey: "bundle-secret-key", OpenAIKey: "oldSecretA", OpenAIKey3: "oldSecretB" };
 	const argument = argString(args);
 
 	const entry = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: `${WEB_ORIGIN}/gateway/oauth/banned`, argument });
@@ -259,6 +259,18 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	assert.equal(panel.app.querySelector(".sub").textContent, "中转 · bundle-model-b");
 	assert.equal(panel.value("关于", "版本"), version, "打包时把 package.json 里的版本号放进了面板");
 	assert.ok(!panel.dump().includes("bundle-secret-key"), "页面里没有密钥明文");
+
+	// 在发布的脚本中验证原生模块输入框和网页的增量保存能配合使用。
+	panel.choose(panel.select("对话模型", "服务商"), "openai");
+	assert.equal(panel.input("对话模型", "Key 2").value, "");
+	assert.doesNotMatch(panel.dump(), /oldSecret/);
+	panel.type(panel.input("对话模型", "Key 2"), "replaceSecret");
+	panel.cardButton("对话模型", "添加密钥").click();
+	panel.type(panel.input("对话模型", "Key 3"), "addedSecret");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(JSON.parse(surge.store.get("SiriLLMSettings")).OpenAIKey, "oldSecretA|replaceSecret|addedSecret");
+	assert.doesNotMatch(panel.dump(), /oldSecret|replaceSecret|addedSecret/);
 });
 
 test("设置面板（打包后）：没有令牌或令牌错误时页面给 403、接口给 401；不是同站发起的请求给 403", async () => {

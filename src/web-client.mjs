@@ -30,12 +30,12 @@ export function client(boot) {
 
 	/** 服务端的最新数据（设置、服务商清单、接管项、统计、请求记录、运行状态） */
 	let view = null;
-	/** 改过但还没保存的项：名称 → 文字。密钥项为空字符串表示「要清除」 */
+	/** 未保存的设置。OpenAI 密钥使用行列表，其他项为文字。 */
 	let draft = {};
 	let saving = false;
 	let toastTimer = 0;
 	/** 只属于界面的临时状态 */
-	const ui = { page: "overview", open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
+	const ui = { page: "overview", keyRows: null, open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
 	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
@@ -252,7 +252,7 @@ export function client(boot) {
 		const name = keyName(item);
 		const info = view.secrets[name];
 		const clearing = Object.hasOwn(draft, name) && draft[name] === "";
-		let hint = item.id === "openai" ? "多把密钥用 | 分隔" : keyOptional(item) ? "没有可以留空" : "必填";
+		let hint = keyOptional(item) ? "没有可以留空" : "必填";
 		if (info) hint = "已填写" + (info.hint ? " " + info.hint : "");
 		if (clearing) hint = "保存后会清除";
 		const input = h("input", {
@@ -286,6 +286,48 @@ export function client(boot) {
 					}),
 				)
 			: null;
+
+	/** OpenAI 已保存的值留在脚本内。空白保留原行，只有明确删除才移除。 */
+	const keyRows = (item, cardId) => {
+		if (item.id !== "openai") return [secretRow("密钥", item), clearKeyRow(item, cardId)];
+		const { count, revision } = view.keyEditor;
+		ui.keyRows ??= Array.from({ length: count }, (_, savedIndex) => ({ savedIndex, value: "" }));
+		const entries = ui.keyRows;
+		if (!entries.length) entries.push({ value: "" });
+		const sync = () => {
+			const rows = entries.map(entry => entry.value.trim() || entry.savedIndex).filter(value => value !== undefined);
+			if (rows.length === count && rows.every((value, index) => value === index)) delete draft.OpenAIKey;
+			else draft.OpenAIKey = { revision, rows };
+			syncBar();
+		};
+		const rows = entries.map((entry, index) => {
+			const title = "Key " + (index + 1);
+			const stored = entry.savedIndex !== undefined;
+			const input = h("input", {
+				type: "password", class: "secret", "aria-label": title, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
+				value: entry.value, placeholder: stored ? "已保存，留空保留" : "粘贴一把密钥",
+				oninput: () => {
+					entry.value = input.value;
+					sync();
+				},
+			});
+			const remove = () => {
+				entries.splice(index, 1);
+				sync();
+				renderOne(cardId);
+			};
+			return h("div", { class: "row key-row" },
+				h("span", { class: "label", onclick: () => input.focus() }, title), input,
+				stored || entries.length > 1 ? h("button", { type: "button", class: "link remove-key", "aria-label": "删除 " + title, onclick: remove }, "删除") : null,
+			);
+		});
+		rows.push(actionRow(button({ text: "添加密钥", small: true, onclick: () => {
+			entries.push({ value: "" });
+			renderOne(cardId);
+			slots.get(cardId)?.querySelectorAll?.(".key-row input")[entries.length - 1]?.focus();
+		} })));
+		return rows;
+	};
 
 	/** 下拉选择：点一下弹出系统自带的选择器 */
 	const selectRow = ({ title, name, options, fallback, after, intercept }) => {
@@ -665,9 +707,9 @@ export function client(boot) {
 		}
 		rows.push(textRow({ title: "模型", name: modelName(item), placeholder: item.model || "必填", after: linkButton("选择", () => pickModel("chat")), onedit: thinking.refresh }));
 		rows.push(thinking.slot);
-		rows.push(secretRow("密钥", item), clearKeyRow(item, "model"));
+		rows.push(...keyRows(item, "model"));
 		const thinkingNote = resolveThinkingSpec("chat", chatModel()).note;
-		const baseNote = item.id === "openai" ? "多把 API 密钥用 | 分隔。优先用上次成功的，失败后按顺序循环切换。修改时请填入全部密钥。" : item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
+		const baseNote = item.id === "openai" ? "每行一把密钥。输入新值可替换，留空保留原值。删除后点「保存」生效。" : item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
 		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
 	};
 
@@ -705,7 +747,7 @@ export function client(boot) {
 					}),
 				));
 			}
-			if (item.id !== chat.id) rows.push(secretRow("密钥", item), clearKeyRow(item, "image"));
+			if (item.id !== chat.id) rows.push(...keyRows(item, "image"));
 			if (item.relay || item.custom) {
 				rows.push(selectRow({ title: "绘图协议", name: "ImageProtocol", options: [{ value: "sync", label: "同步" }, { value: "sub2api", label: "异步 · Sub2API" }], after: renderPage }));
 				if (val("ImageProtocol") === "sub2api") {
@@ -1084,6 +1126,7 @@ export function client(boot) {
 		}
 		view = result;
 		draft = {};
+		ui.keyRows = null;
 		ui.promptMode = {};
 		renderAll();
 		syncBar();
@@ -1093,6 +1136,7 @@ export function client(boot) {
 
 	function discard() {
 		draft = {};
+		ui.keyRows = null;
 		ui.promptMode = {};
 		renderPage();
 		syncBar();
@@ -1167,6 +1211,7 @@ export function client(boot) {
 		if (!result.ok) return toast(result.error, "bad");
 		view = result;
 		draft = {};
+		ui.keyRows = null;
 		ui.promptMode = {};
 		renderAll();
 		syncBar();

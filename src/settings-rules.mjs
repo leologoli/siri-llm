@@ -1,4 +1,4 @@
-import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL, openAIKeys } from "./config.mjs";
+import { IMAGE_PROVIDERS, OPENAI_SLOTS, TIMEOUT, normalizeRelayURL, openAIKeys } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
@@ -165,6 +165,8 @@ for (const { arg, label } of Object.values(PROVIDERS)) {
 	RULES[`${arg}Key`] = secret(`${label} 的密钥`);
 	RULES[`${arg}Model`] = model(`${label} 的模型名称`);
 }
+
+for (const name of OPENAI_SLOTS.slice(1)) RULES[name] = secret("ChatGPT 的密钥");
 
 // 长度限制按单把密钥计算，避免多把项目密钥一起超过 400 字符。
 RULES.OpenAIKey = raw => {

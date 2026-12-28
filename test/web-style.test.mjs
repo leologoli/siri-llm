@@ -190,7 +190,7 @@ test("系统或浏览器不给透明效果时退回接近不透明：不支持�
 
 test("手指够得着：按钮和输入框 44px 高，小按钮、文字按钮、开关都向外多留了点可点的范围", () => {
 	assert.match(STYLE, /\n\.btn\{[^}]*height:44px/);
-	assert.match(STYLE, /\n\.row input\[type=text\],\.search\{[^}]*height:44px/);
+	assert.match(STYLE, /\n\.row input\[type=text\],\.row input\[type=password\],\.search\{[^}]*height:44px/);
 	assert.match(STYLE, /\.btn\.small::after,\.link::after\{[^}]*inset:-6px/);
 	assert.match(STYLE, /\n\.switch::after\{[^}]*inset:-6px/);
 });
