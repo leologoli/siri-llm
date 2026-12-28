@@ -128,12 +128,12 @@ These are all OpenAI-compatible APIs. Set `Provider` to `relay`, and fill in the
 
 ## OpenAI key failover
 
-Choose ChatGPT in the model settings. Enter one key per field. Use 添加密钥 to add a field or 删除 to remove a row. Type a replacement only in the row you want to change. Blank saved rows keep their original keys. Select 保存 to apply your changes or 放弃 to discard them. OpenAI image generation uses the same keys. If only images use OpenAI, edit the rows in the image settings.
+The built-in ChatGPT provider and custom OpenAI Responses and OpenAI-compatible profiles support multiple keys. Starting in 1.7.9, an existing custom key appears as Key 1. Keep your current model and endpoint. Enter one key per field. Use 添加密钥 to add a field or 删除 to remove a row. Type a replacement only in the row you want to change. Blank saved rows keep their original keys. Select 保存 to apply your changes or 放弃 to discard them. Chat and image generation share keys only when using the same provider profile. Distinct profiles get separate inputs, preferences, counters and test results. Per-key tests use the saved chat model and endpoint. Remove any manual Authorization or x-goog-api-key header before using the key list. If only images use OpenAI, edit the rows in the image settings.
 
 Surge, Loon and Stash provide five separate fields, `OpenAIKey` and `OpenAIKey2` through `OpenAIKey5`. Empty fields are skipped. The web panel supports additional rows and automatically displays older combined lists as separate rows. A list saved in the panel replaces the entire module list, including when you explicitly remove all keys.
 
 - The first call starts with the first key. Later calls start with the last successful key and wrap around on failure. Each distinct nonempty key is tried at most once per round. If all attempts fail, the previous preference stays in place.
-- The preference stores a list fingerprint, the preferred position and a manual selection counter locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. Relay and custom provider settings are unchanged.
+- The preference stores a list fingerprint, the preferred position and a manual selection counter locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. The built-in relay, Claude and Azure formats still use a single key.
 - Network failures, timeouts, HTTP 401, 402, 403, 408, 429, 5xx and specific 400 or 404 errors for invalid keys, exhausted quota or unavailable models trigger failover. Other request validation errors return immediately.
 - All attempts share one timeout budget. A timed-out request may still run on the server and incur charges alongside the next attempt. Keys sharing a project may also share quota limits.
 

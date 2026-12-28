@@ -73,14 +73,14 @@ test("选一个模板：新建一份并选用它（只是草稿），对话模�
 	panel.go("模型");
 	await addFrom(panel, "OpenRouter");
 	assert.equal(panel.sheet(), null, "选完就收起");
-	assert.deepEqual(panel.labels(CARD), ["服务商", "名称", "接口格式", "地址", "模型", "思考强度", "密钥", "高级选项"]);
+	assert.deepEqual(panel.labels(CARD), ["服务商", "名称", "接口格式", "地址", "模型", "思考强度", "Key 1", "高级选项"]);
 	assert.equal(panel.value(CARD, "服务商"), "OpenRouter");
 	assert.equal(panel.input(CARD, "名称").value, "OpenRouter");
 	assert.equal(panel.value(CARD, "接口格式"), "OpenAI 兼容");
 	assert.equal(panel.input(CARD, "地址").value, "https://openrouter.ai/api/v1");
 	assert.equal(panel.input(CARD, "模型").value, "");
 	assert.equal(panel.input(CARD, "模型").attrs.placeholder, "必填");
-	assert.equal(panel.input(CARD, "密钥").attrs.placeholder, "没有可以留空");
+	assert.equal(panel.input(CARD, "Key 1").attrs.placeholder, "没有可以留空");
 	assert.equal(panel.barCount(), "5 项未保存", "编号清单、名称、格式、地址、选用它");
 	assert.deepEqual(readSettings(), {}, "还没保存");
 	assert.match(panel.section(CARD).querySelector(".foot").textContent, /请求发到 \/chat\/completions/);
@@ -91,7 +91,7 @@ test("填好模型和密钥再保存：设置写进去，概览顶部显示它�
 	panel.go("模型");
 	await addFrom(panel, "OpenRouter");
 	panel.type(panel.input(CARD, "模型"), "openai/gpt-5");
-	panel.type(panel.input(CARD, "密钥"), "sk-or-secret-0123456789abcdef");
+	panel.type(panel.input(CARD, "Key 1"), "sk-or-secret-0123456789abcdef");
 	panel.button("保存").click();
 	await panel.settle();
 
@@ -102,8 +102,9 @@ test("填好模型和密钥再保存：设置写进去，概览顶部显示它�
 	assert.deepEqual([field(id, "Name"), field(id, "Format"), field(id, "URL"), field(id, "Model"), readSettings().Provider], ["OpenRouter", "openai", "https://openrouter.ai/api/v1", "openai/gpt-5", `custom:${id}`]);
 	assert.equal(panel.barShown(), false);
 
-	assert.equal(panel.input(CARD, "密钥").attrs.placeholder, "已填写 sk-o…cdef");
-	assert.equal(panel.input(CARD, "密钥").value, "");
+	assert.equal(panel.input(CARD, "Key 1").attrs.placeholder, "已保存，留空保留");
+	assert.equal(panel.row(CARD, "Key 1").querySelector(".key-tail").textContent, "…cdef");
+	assert.equal(panel.input(CARD, "Key 1").value, "");
 	assert.equal(panel.hero().querySelector(".eyebrow").textContent, "OpenRouter");
 	assert.equal(panel.hero().querySelector(".big").textContent, "openai/gpt-5");
 	assert.equal(panel.heroValue("密钥"), "已填写 sk-o…cdef");
@@ -191,7 +192,7 @@ test("高级选项：默认折叠，摘要写「默认」；点开有识图能�
 	panel.row(CARD, "高级选项").click();
 	assert.equal(panel.row(CARD, "高级选项").getAttribute("aria-expanded"), "true");
 	assert.match(panel.section(CARD).querySelector(".foot").textContent, /「长度字段」只在设置了回答长度上限时才会用到。/);
-	assert.deepEqual(panel.labels(CARD), ["服务商", "名称", "接口格式", "地址", "模型", "思考强度", "密钥", "高级选项", "识图能力", "User-Agent", "长度字段"]);
+	assert.deepEqual(panel.labels(CARD), ["服务商", "名称", "接口格式", "地址", "模型", "思考强度", "Key 1", "高级选项", "识图能力", "User-Agent", "长度字段"]);
 	assert.equal(panel.value(CARD, "识图能力"), "自动（按能识图处理）");
 	assert.equal(panel.input(CARD, "User-Agent").attrs.placeholder, USER_AGENT);
 	assert.equal(panel.value(CARD, "长度字段"), "默认（max_tokens）");
@@ -273,7 +274,7 @@ test("删除已经保存的：只改草稿，点「放弃」能恢复，点「�
 	await addFrom(panel, "OpenAI 兼容");
 	panel.type(panel.input(CARD, "地址"), up.url);
 	panel.type(panel.input(CARD, "模型"), "m1");
-	panel.type(panel.input(CARD, "密钥"), "sk-delete-me-0123456789");
+	panel.type(panel.input(CARD, "Key 1"), "sk-delete-me-0123456789");
 	panel.choose(panel.select("绘图", "服务商"), optionValue(panel.select("绘图", "服务商"), "OpenAI 兼容"));
 	panel.button("保存").click();
 	await panel.settle();
@@ -371,12 +372,12 @@ test("用自定义服务商画图：和对话是同一份时共用密钥；「�
 	await addFrom(panel, "OpenAI 兼容");
 	panel.type(panel.input(CARD, "地址"), up.url);
 	panel.type(panel.input(CARD, "模型"), "m1");
-	panel.type(panel.input(CARD, "密钥"), "sk-draw-1");
+	panel.type(panel.input(CARD, "Key 1"), "sk-draw-1");
 	panel.row(CARD, "高级选项").click();
 	panel.type(panel.areaOf(CARD, "额外请求头"), "X-A: 1");
 	panel.choose(panel.select("绘图", "服务商"), optionValue(panel.select("绘图", "服务商"), "OpenAI 兼容"));
 	assert.deepEqual(panel.labels("绘图"), ["服务商", "模型", "思考强度", "中转改图", "绘图协议"], "和对话是同一份，不用再填一遍密钥");
-	assert.match(panel.section("绘图").querySelector(".foot").textContent, /和对话用的是同一把密钥/);
+	assert.match(panel.section("绘图").querySelector(".foot").textContent, /与对话共用密钥/);
 	assert.equal(panel.input("绘图", "模型").attrs.placeholder, "必填");
 
 	panel.type(panel.input("绘图", "模型"), "img-1");
@@ -451,7 +452,7 @@ test("测试连接：用还没保存的自定义服务商（Responses 格式）�
 	await addFrom(panel, "OpenAI Responses");
 	panel.type(panel.input(CARD, "地址"), up.url);
 	panel.type(panel.input(CARD, "模型"), "gpt-x");
-	panel.type(panel.input(CARD, "密钥"), "sk-test-1");
+	panel.type(panel.input(CARD, "Key 1"), "sk-test-1");
 	panel.row(CARD, "高级选项").click();
 	panel.type(panel.areaOf(CARD, "额外请求头"), "X-Title: Siri");
 	panel.cardButton("测试连接", "发送测试").click();

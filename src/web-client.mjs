@@ -34,7 +34,7 @@ export function client(boot) {
 	let draft = {};
 	let saving = false;
 	let toastTimer = 0;
-	const ui = { page: "overview", keyRows: null, open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
+	const ui = { page: "overview", keyRows: {}, open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
 	/** 交互状态直接写入 DOM 属性。 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
@@ -234,7 +234,7 @@ export function client(boot) {
 		const input = h("input", {
 			type: "text",
 			class: "secret",
-			value: Object.hasOwn(draft, name) ? draft[name] : "",
+			value: typeof draft[name] === "string" ? draft[name] : "",
 			placeholder: hint,
 			autocomplete: "off",
 			autocapitalize: "off",
@@ -263,20 +263,19 @@ export function client(boot) {
 				)
 			: null;
 
-	// 编号和尾号分开排版，窄屏也能把「当前」标记和请求统计放在同一行。
 	const keyLabel = (title, tail, onclick) => h("span", { class: "key-id", onclick }, label(title), tail ? h("span", { class: "key-tail" }, tail) : null);
 
-	/** OpenAI 已保存的值留在脚本内。空白保留原行，只有明确删除才移除。 */
+	/** 密钥留空保留，点击删除才移除。 */
 	const keyRows = (item, cardId) => {
-		if (item.id !== "openai") return [secretRow("密钥", item), clearKeyRow(item, cardId)];
-		const { count, revision, tails } = view.keyEditor;
-		ui.keyRows ??= Array.from({ length: count }, (_, savedIndex) => ({ savedIndex, value: "" }));
-		const entries = ui.keyRows;
+		if (item.id !== "openai" && !(item.custom && item.image)) return [secretRow("密钥", item), clearKeyRow(item, cardId)];
+		const name = keyName(item);
+		const { count = 0, revision, tails = [] } = view.keyEditors[name] || {};
+		const entries = ui.keyRows[name] ??= Array.from({ length: count }, (_, savedIndex) => ({ savedIndex, value: "" }));
 		if (!entries.length) entries.push({ value: "" });
 		const sync = () => {
 			const rows = entries.map(entry => entry.value.trim() || entry.savedIndex).filter(value => value !== undefined);
-			if (rows.length === count && rows.every((value, index) => value === index)) delete draft.OpenAIKey;
-			else draft.OpenAIKey = { revision, rows };
+			if (rows.length === count && rows.every((value, index) => value === index)) delete draft[name];
+			else draft[name] = { revision, rows };
 			syncBar();
 		};
 		const rows = entries.map((entry, index) => {
@@ -285,7 +284,7 @@ export function client(boot) {
 			const tail = stored ? tails[entry.savedIndex] : "";
 			const input = h("input", {
 				type: "password", class: "secret", "aria-label": [title, tail].filter(Boolean).join(" "), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
-				value: entry.value, placeholder: stored ? "已保存，留空保留" : "粘贴一把密钥",
+				value: entry.value, placeholder: stored ? "已保存，留空保留" : item.custom && !index ? "没有可以留空" : "粘贴一把密钥",
 				oninput: () => {
 					entry.value = input.value;
 					sync();
@@ -417,12 +416,12 @@ export function client(boot) {
 	};
 
 	let switching = false;
-	async function switchKey(index) {
+	async function switchKey({ provider, revision }, index) {
 		if (switching) return;
 		switching = true;
 		const page = view;
 		renderOne("keyStats");
-		const result = await api("switch-key", { index, revision: view.keyEditor.revision });
+		const result = await api("switch-key", { index, provider, revision });
 		switching = false;
 		if (page !== view || !result.ok) {
 			renderOne("keyStats");
@@ -433,20 +432,21 @@ export function client(boot) {
 		applyRuntime(result);
 	}
 
-	let keyTests = { rows: [] };
+	let keyTests = {};
 
 	// 批量测试逐行执行。保存或重置后，旧队列自动失效。
-	async function testKeys(index) {
+	async function testKeys({ provider, revision, items }, index) {
 		const all = index === undefined;
-		if (keyTests.running || (all ? keyTests.rows.some(r => r?.busy) : keyTests.rows[index]?.busy)) return;
-		if (all) keyTests = { rows: [], running: true, done: 0, passed: 0 };
-		const tests = keyTests;
+		const prev = keyTests[provider];
+		if (prev.running || (all ? prev.rows.some(r => r?.busy) : prev.rows[index]?.busy)) return;
+		if (all) keyTests[provider] = { rows: [], running: true, done: 0, passed: 0 };
+		const tests = keyTests[provider];
 		if (!all) tests.done = null;
-		for (const i of all ? view.keyStats.items.keys() : [index]) {
+		for (const i of all ? items.keys() : [index]) {
 			tests.rows[i] = { busy: true };
 			renderOne("keyStats");
-			const result = await api("test-key", { index: i, revision: view.keyEditor.revision });
-			if (!view || tests !== keyTests) return;
+			const result = await api("test-key", { index: i, provider, revision });
+			if (!view || tests !== keyTests[provider]) return;
 			tests.rows[i] = result;
 			if (!all || result.ms == null) break;
 			tests.done++;
@@ -458,15 +458,15 @@ export function client(boot) {
 		reloadStatus();
 	}
 
-	const keyStatsCard = () => {
-		const usage = view.keyStats;
-		if (!usage) return null;
-		const { rows, running, done, passed, stop } = keyTests;
+	const keyStatsCard = () => view.keyGroups.length ? h("div", { class: "key-groups" }, view.keyGroups.map(keyCard)) : null;
+	const keyCard = usage => {
+		const tests = keyTests[usage.provider] ??= { rows: [] };
+		const { rows, running, done, passed, stop } = tests;
 		const action = running
-			? linkButton(stop ? "停止中" : "停止", () => { keyTests.stop = true; renderOne("keyStats"); }, stop)
-			: linkButton("全部测试", () => testKeys(), rows.some(r => r?.busy));
+			? linkButton(stop ? "停止中" : "停止", () => { tests.stop = true; renderOne("keyStats"); }, stop)
+			: linkButton("全部测试", () => testKeys(usage), rows.some(r => r?.busy));
 		return card(
-			{ title: "OpenAI 密钥", hint: "每把密钥测试一次 " + (saved("OpenAIModel") || "默认对话模型") + "，计入统计，可能收费。", action: [action, linkButton("刷新", reloadStatus)] },
+			{ title: usage.title, hint: "每把密钥测试一次 " + (usage.model || "对话模型") + "，计入统计，可能收费。", action: [action, linkButton("刷新", reloadStatus)] },
 			done == null ? null : h("div", { class: "row", role: "status" },
 				(!running && done < usage.items.length ? "已停止 " : "已测 ") + done + "/" + usage.items.length + SEP + "成功 " + passed + SEP + "失败 " + (done - passed),
 			),
@@ -479,8 +479,8 @@ export function client(boot) {
 						h("div", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
 						r && !r.busy ? h("div", { class: "value " + (r.ok ? "good" : "bad"), "aria-live": "polite" }, r.ok ? "成功" : "失败 " + r.error, r.ms == null ? "" : SEP + seconds(r.ms)) : null,
 					),
-					linkButton(r?.busy ? "测试中" : "测试", () => testKeys(i), running || r?.busy, "测试 " + title),
-					i + 1 === usage.current ? badge("当前", "accent") : linkButton("切换", () => switchKey(i), switching, "切换到 " + title),
+					linkButton(r?.busy ? "测试中" : "测试", () => testKeys(usage, i), running || r?.busy, "测试 " + title),
+					i + 1 === usage.current ? badge("当前", "accent") : linkButton("切换", () => switchKey(usage, i), switching, "切换到 " + title),
 				);
 			})),
 		);
@@ -516,7 +516,6 @@ export function client(boot) {
 	// ---------- 模型页 ----------
 
 	const ADD = "__add__";
-	const MODEL_HINT = "";
 	const THINKING_LABEL = {
 		off: "关闭 (off)",
 		none: "关闭 (none)",
@@ -641,8 +640,7 @@ export function client(boot) {
 			}),
 			textRow({ title: info.modelTitle, name: field("Model"), placeholder: "必填", after: item.format === "azure" ? null : linkButton("选择", () => pickModel("chat")), onedit: thinking.refresh }),
 			thinking.slot,
-			secretRow("密钥", item),
-			clearKeyRow(item, "model"),
+			...keyRows(item, "model"),
 			h(
 				"div",
 				{
@@ -695,14 +693,14 @@ export function client(boot) {
 			}
 		}
 		rows.push(actionRow(button({ text: "删除这个服务商", small: true, danger: true, onclick: () => deleteCustom(id) })));
-		return group("对话模型", rows, info.note + (open ? "\n「长度字段」只在设置了回答长度上限时才会用到。" : ""), MODEL_HINT);
+		return group("对话模型", rows, info.note + (open ? "\n「长度字段」只在设置了回答长度上限时才会用到。" : ""));
 	};
 
 	const modelCard = () => {
 		const item = provider();
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
-		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
+		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。");
 		const chatModel = () => val(modelName(item)).trim() || item.model || "";
 		const thinking = thinkingSlotRow("chat", "ThinkingLevel", chatModel);
 		if (item.relay) {
@@ -740,7 +738,7 @@ export function client(boot) {
 		rows.push(...keyRows(item, "model"));
 		const thinkingNote = resolveThinkingSpec("chat", chatModel()).note;
 		const baseNote = item.id === "openai" ? "每行一把密钥。输入新值可替换，留空保留原值。删除后点「保存」生效。" : item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
-		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
+		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote);
 	};
 
 	const testCard = () =>
@@ -799,7 +797,7 @@ export function client(boot) {
 				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
 		}
-		const same = item && item.id === chat.id ? (item.id === "openai" ? "与对话共用密钥。\n" : "和对话用的是同一把密钥。\n") : "";
+		const same = item && item.id === chat.id ? (item.id === "openai" || item.custom ? "与对话共用密钥。\n" : "和对话用的是同一把密钥。\n") : "";
 		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题照常联网。\n" : "";
 		return group("绘图", rows, item ? searching + same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。");
 	};
@@ -1008,9 +1006,7 @@ export function client(boot) {
 		);
 	};
 
-	// ---------- 应用壳：页面、头部、导航 ----------
-
-	/** 页面 → 里面的卡片（id 就是 renderOne 用的名字） */
+	// 页面与卡片
 	const PAGES = [
 		{ id: "overview", label: "概览", glyph: "home", cards: ["hero", "keyStats", "stats", "takeover", "history"] },
 		{ id: "models", label: "模型", glyph: "cpu", cards: ["model", "search", "test", "image"] },
@@ -1092,7 +1088,7 @@ export function client(boot) {
 	/** 换到另一个页面。草稿不受影响 */
 	function go(id) {
 		ui.page = id;
-		if (id === "overview" && view.keyStats) reloadStatus();
+		if (id === "overview" && view.keyGroups.length) reloadStatus();
 		renderChrome();
 		renderPage();
 		if (typeof window !== "undefined") window.scrollTo(0, 0);
@@ -1149,9 +1145,9 @@ export function client(boot) {
 			return toast(result.error, "bad");
 		}
 		view = result;
-		keyTests = { rows: [] };
+		keyTests = {};
 		draft = {};
-		ui.keyRows = null;
+		ui.keyRows = {};
 		ui.promptMode = {};
 		renderAll();
 		syncBar();
@@ -1161,7 +1157,7 @@ export function client(boot) {
 
 	function discard() {
 		draft = {};
-		ui.keyRows = null;
+		ui.keyRows = {};
 		ui.promptMode = {};
 		renderPage();
 		syncBar();
@@ -1171,8 +1167,8 @@ export function client(boot) {
 
 	/** 更新运行信息，保留设置草稿。 */
 	function applyRuntime(result) {
-		if (view.keyEditor.revision !== result.keyEditor.revision) return toast("密钥列表已更新，请重新打开面板。", "bad");
-		Object.assign(view, { status: result.status, config: result.config, stats: result.stats, keyStats: result.keyStats, history: result.history });
+		if (JSON.stringify(view.keyEditors) !== JSON.stringify(result.keyEditors)) return toast("密钥列表已更新，请重新打开面板。", "bad");
+		Object.assign(view, { status: result.status, config: result.config, stats: result.stats, keyGroups: result.keyGroups, history: result.history });
 		for (const id of ["hero", "keyStats", "stats", "takeover", "history"]) renderOne(id);
 		chrome.header.replaceChildren(...headerKids());
 	}
@@ -1225,12 +1221,12 @@ export function client(boot) {
 	}
 
 	async function clearStats() {
-		const message = "清除累计次数、请求记录、最近一次请求和测试结果？" + (view.keyStats ? "密钥统计也会清零，当前密钥保持不变。" : "");
+		const message = "清除累计次数、请求记录、最近一次请求和测试结果？" + (view.keyGroups.length ? "密钥统计也会清零，当前密钥保持不变。" : "");
 		if (!(await ask("清除统计", message, { confirm: "清除" }))) return;
 		const result = await api("clear-stats");
 		if (!result.ok) return toast(result.error, "bad");
 		ui.testResult = null;
-		keyTests = { rows: [] };
+		keyTests = {};
 		applyRuntime(result);
 		toast("已清除");
 	}
@@ -1240,9 +1236,9 @@ export function client(boot) {
 		const result = await api("reset");
 		if (!result.ok) return toast(result.error, "bad");
 		view = result;
-		keyTests = { rows: [] };
+		keyTests = {};
 		draft = {};
-		ui.keyRows = null;
+		ui.keyRows = {};
 		ui.promptMode = {};
 		renderAll();
 		syncBar();

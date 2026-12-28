@@ -20,7 +20,7 @@ const ID = /^[a-z0-9]{3,12}$/;
 
 /** 每份自定义服务商有哪些设置项 */
 export const CUSTOM_FIELDS = ["Name", "Format", "URL", "Key", "Model", "Vision", "UserAgent", "Headers", "Body", "TokensField"];
-const FIELD_NAME = new RegExp(`^Custom_([a-z0-9]{3,12})_(${CUSTOM_FIELDS.join("|")})$`);
+const FIELD_NAME = new RegExp(`^Custom_([a-z0-9]{3,12})_(${CUSTOM_FIELDS.join("|")}|ExtraKeys)$`);
 
 /**
  * 接口格式。label 是面板里显示的名字；其余是面板里的填写提示：地址框的示例、模型一栏叫什么、底部的说明。
@@ -178,6 +178,13 @@ export function parseBody(raw) {
 
 /** 识图能力的三种取值：自动（按「能」处理）、能、不能 */
 export const VISION_MODES = ["auto", "yes", "no"];
+// 旧版的 Key 仍然只保存第一把。备用密钥不属于可读写的普通设置字段。
+export function customKeys(args, id) {
+	const key = (args[customName(id, "Key")] ?? "").trim().replace(/^Bearer\s+/i, "");
+	const extra = args[customName(id, "ExtraKeys")] ?? "";
+	return key ? [...new Set([key, ...extra.split("\n").filter(Boolean)])] : [];
+}
+
 /** 回答长度用哪个字段：空表示按接口格式的默认（max_tokens） */
 export const TOKEN_FIELDS = ["max_tokens", "max_completion_tokens"];
 
@@ -191,13 +198,16 @@ export function readCustom(args, id) {
 	const text = field => String(args[customName(id, field)] ?? "").trim();
 	const headers = parseHeaders(args[customName(id, "Headers")]);
 	const body = parseBody(args[customName(id, "Body")]);
+	const keys = customKeys(args, id);
+	const format = FORMAT_IDS.includes(text("Format")) ? text("Format") : "openai";
 	return {
 		id,
 		exists: parseIds(args.CustomIds).includes(id),
 		name: text("Name") || "未命名服务商",
-		format: FORMAT_IDS.includes(text("Format")) ? text("Format") : "openai",
+		format,
 		url: text("URL"),
-		key: text("Key").replace(/^Bearer\s+/i, ""),
+		key: keys[0] ?? "",
+		...(keys.length > 1 && ["openai", "responses"].includes(format) && { keys }),
 		model: text("Model"),
 		vision: VISION_MODES.includes(text("Vision")) ? text("Vision") : "auto",
 		userAgent: text("UserAgent"),
@@ -231,6 +241,7 @@ export function resolveCustom(args, id) {
 		baseURL: target.baseURL,
 		...(target.apiVersion && { apiVersion: target.apiVersion }),
 		key: profile.key,
+		...(profile.keys && { keys: profile.keys }),
 		model: profile.model,
 		vision: profile.vision !== "no",
 		site: /^https?:\/\/[^/]+/i.exec(target.baseURL)?.[0] ?? "",

@@ -1,7 +1,7 @@
 import { USER_AGENT } from "./constants.mjs";
 import { fetch, wait } from "./deps.mjs";
 import { headerOf } from "./headers.mjs";
-import { keyPreference, recordKeyAttempt } from "./key-cache.mjs";
+import { keyPreference, recordKeyAttempt, usesKeyPool } from "./key-cache.mjs";
 import { log } from "./log.mjs";
 import { describeNow } from "./now.mjs";
 import { DEFAULT_AZURE_VERSION } from "./urls.mjs";
@@ -81,22 +81,22 @@ export async function fetchWithRetry(request, now = Date.now, pause = wait, send
 }
 
 /** 网络和 HTTP 错误当场记失败。2xx 等解析后再记，避免把错误正文计为成功。 */
-async function sendOpenAI(request, key, remember) {
+async function sendOpenAI(request, key, provider, remember) {
 	let response;
 	try {
 		response = await fetch(request);
 	} catch (error) {
-		recordKeyAttempt(key, false);
+		recordKeyAttempt(key, false, provider);
 		throw error;
 	}
 	if (response.status < 200 || response.status >= 300) {
-		recordKeyAttempt(key, false);
+		recordKeyAttempt(key, false, provider);
 		return response;
 	}
 	return {
 		...response,
 		finishKey(ok) {
-			recordKeyAttempt(key, ok);
+			recordKeyAttempt(key, ok, provider);
 			if (ok) remember?.();
 		},
 	};
@@ -114,16 +114,16 @@ export function parseServiceResponse(response, parse, valid = () => true) {
 	}
 }
 
-/** 内置 OpenAI 多密钥共用一个截止时间。单密钥保留原来的重试策略。 */
+/** 同一组密钥共用一个截止时间。单密钥保留原来的重试策略。 */
 export async function fetchWithKeys(source, request, single = fetchWithRetry, now = Date.now) {
 	const { keys } = source;
-	if (source.provider !== "openai" || !source.key) return single(request);
+	if (!usesKeyPool(source)) return single(request);
 	if (!keys) {
-		const send = req => sendOpenAI(req, source.key);
+		const send = req => sendOpenAI(req, source.key, source.provider);
 		return single === fetchWithRetry && !source.singleAttempt ? fetchWithRetry(request, now, wait, send) : send(request);
 	}
 	const deadline = now() + request.timeout * 1000;
-	const preference = keyPreference(keys);
+	const preference = keyPreference(keys, source.provider);
 	let reason;
 	for (let attempt = 0; attempt < keys.length; attempt++) {
 		const index = (preference.start + attempt) % keys.length;
@@ -133,10 +133,12 @@ export async function fetchWithKeys(source, request, single = fetchWithRetry, no
 		const remaining = keys.length - attempt;
 		// 备用密钥每把预留至多 10 秒，时间不足时均分。
 		const timeout = Math.max(1, Math.floor(left / remaining), left - 10 * (remaining - 1));
-		const headers = { ...request.headers, Authorization: `Bearer ${key}` };
+		const headers = { ...request.headers };
+		if ("x-goog-api-key" in headers) headers["x-goog-api-key"] = key;
+		else headers.Authorization = `Bearer ${key}`;
 		let response;
 		try {
-			response = await sendOpenAI({ ...request, headers, timeout }, key, () => preference.remember(index));
+			response = await sendOpenAI({ ...request, headers, timeout }, key, source.provider, () => preference.remember(index));
 		} catch {
 			// 网络错误可能包含请求头，不回显到日志和面板。
 			reason = "网络错误或超时";

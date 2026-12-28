@@ -217,16 +217,8 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	const token = new URL(link).searchParams.get("t");
 	const page = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: link, argument });
 	assert.equal(page.response.status, 200);
-	// 压缩变量名后，声明和引用仍要一一对应。
 	const css = page.response.body.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
-	const canonical = text => {
-		const ids = new Map();
-		return text.replace(/--[\w-]+/g, name => {
-			if (!ids.has(name)) ids.set(name, ids.size);
-			return "--" + ids.get(name);
-		});
-	};
-	assert.equal(canonical(css), canonical(STYLE));
+	assert.equal(css, STYLE, "打包后还原的样式表与源码逐字相同");
 	const [glassScript, script] = scriptsOf(page.response.body);
 	assert.ok(isAscii(glassScript) && isAscii(script), "打包后放进页面的脚本全是 ASCII");
 
@@ -305,6 +297,31 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	await panel.settle();
 	assert.equal(up.requests.at(-1).headers.authorization, "Bearer replaceSecret");
 	assert.doesNotMatch(panel.dump(), /oldSecret|replaceSecret|addedSecret/);
+
+	// 自定义 Responses 对话和内置绘图各自管理密钥。
+	panel.go("模型");
+	panel.choose(panel.select("对话模型", "服务商"), "__add__");
+	panel.pickTemplate("OpenAI Responses");
+	panel.type(panel.input("对话模型", "地址"), up.url + "/v1");
+	panel.type(panel.input("对话模型", "模型"), "chat-1");
+	panel.type(panel.input("对话模型", "Key 1"), "customSecretA");
+	panel.cardButton("对话模型", "添加密钥").click();
+	panel.type(panel.input("对话模型", "Key 2"), "customSecretB");
+	panel.choose(panel.select("绘图", "服务商"), "openai");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(panel.toast().textContent, "已保存");
+	panel.go("概览");
+	await panel.settle();
+	panel.cardButton("对话密钥 · OpenAI Responses", "切换").click();
+	await panel.settle();
+	panel.button("测试连接").click();
+	await panel.settle();
+	assert.equal(up.requests.at(-1).headers.authorization, "Bearer customSecretB");
+	assert.equal(up.requests.at(-1).body.model, "chat-1");
+	assert.equal(panel.value("对话密钥 · OpenAI Responses", "Key 2"), "请求 1 · 失败 0");
+	assert.equal(panel.row("绘图密钥 · ChatGPT", "Key 2").querySelector(".badge").textContent, "当前");
+	assert.doesNotMatch(panel.dump(), /customSecret|oldSecret|replaceSecret|addedSecret/);
 });
 
 test("设置面板（打包后）：没有令牌或令牌错误时页面给 403、接口给 401；不是同站发起的请求给 403", async () => {

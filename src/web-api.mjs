@@ -5,11 +5,11 @@ import { bytesToBase64 } from "./bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { OPENAI_SLOTS, TIMEOUT, defaultSystemPrompt, maskKey, openAIKeys, resolveConfig, resolveImageConfig } from "./config.mjs";
 import { USER_AGENT } from "./constants.mjs";
-import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, parseProviderId } from "./custom.mjs";
+import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customKeys, customName, parseCustomName, parseIds, parseProviderId } from "./custom.mjs";
 import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
 import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
-import { clearKeyStats, fingerprint, keyPreference, keyTail, openAIKeyStats } from "./key-cache.mjs";
+import { clearKeyStats, fingerprint, keyPreference, keySources, keyStats, keyTail } from "./key-cache.mjs";
 import { callModel, failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
@@ -88,6 +88,7 @@ export function buildView() {
 	const state = readState();
 	const values = {};
 	const secrets = {};
+	const keyEditors = { OpenAIKey: keyEditor(openAIKeys(args.OpenAIKey ?? "")) };
 	for (const { name, value } of ARGUMENTS) {
 		// 模块的备用格已在 loadArgs 合并，不能以普通设置的形式回传。
 		if (name !== "OpenAIKey" && OPENAI_SLOTS.includes(name)) continue;
@@ -116,12 +117,22 @@ export function buildView() {
 		for (const field of CUSTOM_FIELDS) {
 			const name = customName(id, field);
 			if (field === "Key") {
-				const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
-				secrets[name] = key ? { hint: key.length > 12 ? maskKey(key) : "" } : null;
+				const keys = customKeys(args, id);
+				const key = keys[0];
+				keyEditors[name] = customEditor(args, id);
+				secrets[name] = key ? { hint: keys.length > 1 ? keys.length + " 把" : key.length > 12 ? maskKey(key) : "" } : null;
 			} else values[name] = args[name] ?? "";
 		}
 	}
 
+	const keyGroups = keySources(cfg).map(source => {
+		const id = parseProviderId(source.provider);
+		const name = id ? customName(id, "Key") : "OpenAIKey";
+		const title = id || source !== cfg && parseProviderId(cfg.provider)
+			? (source === cfg ? "对话密钥 · " : "绘图密钥 · ") + source.label : "OpenAI 密钥";
+		const model = id ? args[customName(id, "Model")] : args.OpenAIModel || PROVIDERS.openai.model;
+		return { provider: source.provider, title, model, revision: keyEditors[name].revision, ...keyStats(source) };
+	});
 	const balance = cfg.ok ? cachedBalance(cfg) : undefined;
 	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : null;
 	const records = Array.isArray(state.history) ? state.history : [];
@@ -151,8 +162,10 @@ export function buildView() {
 		thinkingCatalog: THINKING_CATALOG,
 		features,
 		stats,
-		keyStats: openAIKeyStats(cfg),
-		keyEditor: keyEditor(openAIKeys(args.OpenAIKey ?? "")),
+		keyGroups,
+		keyEditors,
+		keyStats: keyGroups.length ? { current: keyGroups[0].current, items: keyGroups[0].items } : null,
+		keyEditor: keyEditors.OpenAIKey,
 		imageTasks: imageTasks(resolveImageConfig(args)),
 		history: records.map(describeEntry),
 		config: summarize(cfg, resolveImageConfig(args)),
@@ -169,24 +182,51 @@ export function buildView() {
 // 页面只收到数量、尾号和版本号。保留的行用原下标引用，替换和新增的行才提交密钥。
 const keyEditor = keys => ({ count: keys.length, tails: keys.map(keyTail), revision: fingerprint(keys.join("|")) });
 
-function checkedKeys(args, revision) {
-	const keys = openAIKeys(args.OpenAIKey ?? "");
-	if (revision !== keyEditor(keys).revision) throw new ApiError("密钥列表已更新，请刷新页面后重试。", 409);
+function customEditor(args, id) {
+	const editor = keyEditor(customKeys(args, id));
+	editor.revision = fingerprint([id, args[customName(id, "URL")], args[customName(id, "Format")], editor.revision].join("\n"));
+	return editor;
+}
+
+function checkedKeys(args, revision, id) {
+	const keys = id ? customKeys(args, id) : openAIKeys(args.OpenAIKey ?? "");
+	const expected = id ? customEditor(args, id) : keyEditor(keys);
+	if (revision !== expected.revision && !(id && revision === undefined && !parseIds(args.CustomIds).includes(id) && !keys.length))
+		throw new ApiError("密钥列表已更新，请刷新页面后重试。", 409);
 	return keys;
 }
 
 function panelValues(input, args) {
-	const change = input?.OpenAIKey;
-	if (!change || typeof change !== "object" || Array.isArray(input)) return normalizeValues(input);
-	if (!Array.isArray(change.rows)) throw new ApiError("密钥列表格式不对。");
-	const keys = checkedKeys(args, change.revision);
-	const next = change.rows.map((entry, index) => {
-		if (Number.isInteger(entry) && entry >= 0 && entry < keys.length) return keys[entry];
-		if (typeof entry !== "string" || !entry.trim() || /[|,\uFF0C\r\n]/.test(entry)) throw new ApiError(`Key ${index + 1} 请只填一把密钥。`);
-		return entry.trim().replace(/^Bearer\s+/i, "");
-	});
-	if (new Set(next).size !== next.length) throw new ApiError("密钥重复，请检查各行。");
-	return normalizeValues({ ...input, OpenAIKey: next.join("|") });
+	if (!input || typeof input !== "object" || Array.isArray(input)) return normalizeValues(input);
+	const patch = { ...input };
+	const extras = {};
+	for (const [name, change] of Object.entries(input)) {
+		const custom = parseCustomName(name);
+		if (name !== "OpenAIKey" && custom?.field !== "Key") continue;
+		const id = custom?.id;
+		const backup = id && customName(id, "ExtraKeys");
+		if (!change || typeof change !== "object") {
+			if (id && args[backup]) extras[backup] = "";
+			continue;
+		}
+		if (!Array.isArray(change.rows)) throw new ApiError("密钥列表格式不对。");
+		const keys = checkedKeys(args, change.revision, id);
+		const next = change.rows.map((entry, index) => {
+			if (Number.isInteger(entry) && entry >= 0 && entry < keys.length) return keys[entry];
+			if (typeof entry !== "string" || !entry.trim() || /[|,\uFF0C\r\n]/.test(entry)) throw new ApiError(`Key ${index + 1} 请只填一把密钥。`);
+			const { values, errors } = normalizeValues({ [name]: entry });
+			if (errors.length) throw new ApiError(errors[0].error);
+			return values[name];
+		});
+		if (new Set(next).size !== next.length) throw new ApiError("密钥重复，请检查各行。");
+		if (id) {
+			patch[name] = next[0] ?? "";
+			if (next.length > 1 || args[backup]) extras[backup] = next.slice(1).join("\n");
+		} else patch[name] = next.join("|");
+	}
+	const result = normalizeValues(patch);
+	Object.assign(result.values, extras);
+	return result;
 }
 
 /**
@@ -249,28 +289,34 @@ async function test({ values, prompt }) {
 	return { ok: result.ok, label: cfg.label, model: cfg.model, ms: result.ms, ...(result.ok ? { reply, ...(sources && { sources }) } : { error: result.error }) };
 }
 
-function selectedKeys(args, revision, index) {
-	const keys = checkedKeys(args, revision);
+function selectedKeys(args, { index, revision, provider = "openai" }) {
+	const id = parseProviderId(provider);
+	if (provider !== "openai" && (!id || !keySources(resolveConfig(args)).some(source => source.provider === provider)))
+		throw new ApiError("服务商已变更，请刷新页面。", 409);
+	const keys = checkedKeys(args, revision, id);
 	if (!Number.isInteger(index) || index < 0 || index >= keys.length) throw new ApiError("密钥编号无效。");
 	return keys;
 }
 
-function switchKey({ index, revision }) {
-	const keys = selectedKeys(loadArgs(), revision, index);
-	if (!keyPreference(keys).select(index)) throw new ApiError("无法保存当前密钥，请重试。", 500);
+function switchKey(body) {
+	const keys = selectedKeys(loadArgs(), body);
+	if (!keyPreference(keys, body.provider).select(body.index)) throw new ApiError("无法保存当前密钥，请重试。", 500);
 	return buildView();
 }
 
-/** 仅用指定的已保存密钥，既不读写优先位置，也不回传上游正文或网络错误原文。 */
-async function testKey({ index, revision }) {
+/** 只使用已保存的目标、请求头和模型，不接收网页提供的地址或完整密钥。 */
+async function testKey(body) {
 	const args = loadArgs();
-	const keys = selectedKeys(args, revision, index);
+	const keys = selectedKeys(args, body);
 	const { OpenAIModel, Timeout, Policy } = args;
-	const cfg = resolveConfig({ Provider: "openai", OpenAIKey: keys[index], OpenAIModel, Timeout, Policy });
+	const cfg = body.provider?.startsWith("custom:")
+		? resolveConfig({ ...args, Provider: body.provider, WebSearch: "0", ImageProvider: "" })
+		: resolveConfig({ Provider: "openai", OpenAIKey: keys[body.index], OpenAIModel, Timeout, Policy });
+	if (!cfg.ok) return { ok: false, error: "请先配置对话模型。" };
 	const started = Date.now();
 	let error;
 	try {
-		const reply = await callModel({ ...cfg, singleAttempt: true }, [{ role: "user", parts: [{ type: "text", text: PING }] }], { system: "", timeout: Math.min(cfg.timeout, WAIT.test) });
+		const reply = await callModel({ ...cfg, key: keys[body.index], keys: undefined, singleAttempt: true }, [{ role: "user", parts: [{ type: "text", text: PING }] }], { system: "", timeout: Math.min(cfg.timeout, WAIT.test) });
 		if (!reply.text.trim()) error = "回答为空";
 	} catch (e) {
 		const status = Number(e.status);

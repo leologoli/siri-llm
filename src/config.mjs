@@ -168,6 +168,7 @@ function resolveCustomImage(args, id) {
 		label: profile.name,
 		baseURL,
 		key: profile.key,
+		...(profile.keys && { keys: profile.keys }),
 		model,
 		...editPermission(args, baseURL),
 		...imageExtra(baseURL, model, {}, args.ImageThinkingLevel ?? ""),

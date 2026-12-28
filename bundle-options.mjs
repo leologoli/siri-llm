@@ -33,14 +33,17 @@ export const bundleOptions = {
 	plugins: [{
 		name: "panel-assets",
 		setup(build) {
-			// 样式表中的变量仅在表内使用，打包时将声明与引用一起缩短。
+			// 只替换重复的 CSS 单词，运行时一次性还原原文，保持 200 KB 内的单文件发布。
 			build.onLoad({ filter: /[\\/]src[\\/]web-style\.mjs$/ }, () => {
-				const names = new Map();
-				const css = STYLE.replace(/(?<=var\()--[\w-]+|--[\w-]+(?=:)/g, name => {
-					if (!names.has(name)) names.set(name, "--v" + names.size.toString(36));
-					return names.get(name);
-				});
-				return { contents: "export const STYLE = " + JSON.stringify(css) + ";" };
+				const word = /[a-zA-Z-]{5,}/g;
+				const counts = new Map();
+				for (const token of STYLE.match(word)) counts.set(token, (counts.get(token) || 0) + 1);
+				const words = [...counts.keys()].filter(t => (t.length - 4) * counts.get(t) > t.length + 1);
+				const ids = new Map(words.map((t, i) => [t, i]));
+				if (/~\d+~/.test(STYLE)) throw new Error("CSS 中存在与压缩标记冲突的内容");
+				const css = STYLE.replace(word, t => ids.has(t) ? "~" + ids.get(t) + "~" : t);
+				return { contents: `const words = ${JSON.stringify(words.join(" "))}.split(" ");
+					export const STYLE = ${JSON.stringify(css)}.replace(/~([0-9]+)~/g, (_, i) => words[i]);` };
 			});
 			build.onLoad({ filter: /[\\/]src[\\/]arguments\.mjs$/ }, () => ({
 				contents: `export const ARGUMENTS = ${JSON.stringify(ARGUMENTS.map(({ name, value }) => [name, value]))}.map(([name, value]) => ({ name, value }));`,

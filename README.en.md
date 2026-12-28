@@ -29,7 +29,7 @@ Gemini, ChatGPT, and Grok can edit the photos you send or the image you just dre
 After installing and enabling MITM, go to iOS Settings → Qwen → Feedback & Complaints, and the browser will open the settings panel directly.
 Models, keys, prompts, and individual toggles can all be changed there. Surge, Loon, and Stash can also set them through module / plugin / override arguments.
 
-This fork supports **OpenAI key failover**. Choose ChatGPT under Models, enter one key per field and use Add key (添加密钥) for additional rows. Save when done. Calls start with the last successful key and wrap around the list on failure. The Surge panel and the web overview show the preferred key number and request and failure counts for each key. See [OpenAI key failover](docs/USAGE.en.md#openai-key-failover).
+This fork supports **OpenAI key failover**. Under Models, use the built-in ChatGPT provider or a custom OpenAI Responses or OpenAI-compatible provider. Enter one key per field and use Add key (添加密钥) for additional rows. Save when done. Calls start with the last successful key and wrap around the list on failure. The Surge panel and the web overview show the preferred key number and request and failure counts for each key. See [OpenAI key failover](docs/USAGE.en.md#openai-key-failover).
 
 ## Installation
 
