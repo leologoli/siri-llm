@@ -30,15 +30,23 @@ const scriptUrl = scriptBase => name => {
 /** 图标地址：脚本前缀以 /dist 结尾才写，固定是仓库里的 icons/siri-llm.png；前缀不是这个形状（或没给）就没有图标 */
 const iconUrl = scriptBase => (/\/dist\/*$/.test(scriptBase) ? ICON : "");
 
+/** GitHub Raw 构建额外提供一份使用同一仓库、同一分支的 jsDelivr 订阅。 */
+export function renderCdnModule(options) {
+	const match = /^https:\/\/raw\.githubusercontent\.com\/([\w.-]+)\/([\w.-]+)\/([\w.-]+)\/dist\/*$/.exec(options.scriptBase ?? "");
+	if (!match) return undefined;
+	const [, owner, repo, ref] = match;
+	const root = `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}`;
+	return renderModule({ ...options, scriptBase: `${root}/dist`, icon: `${root}/icons/siri-llm.png` });
+}
+
 /**
  * 生成 Surge 模块（.sgmodule）的文本。
- * @param {{version:string,date:string,scriptBase?:string}} options
+ * @param {{version:string,date:string,scriptBase?:string,icon?:string}} options
  *   scriptBase 为空时脚本用相对路径（模块和脚本放在 Surge 配置目录里用）；填网址前缀时脚本从网上下载。
  * @returns {string} 模块文件内容
  */
-export function renderModule({ version, date, scriptBase = "" }) {
+export function renderModule({ version, date, scriptBase = "", icon = iconUrl(scriptBase) }) {
 	const at = scriptUrl(scriptBase);
-	const icon = iconUrl(scriptBase);
 	const argument = ARGUMENTS.map(({ name }) => `${name}="{{{${name}}}}"`).join("&");
 	const defaults = ARGUMENTS.map(({ name, value }) => `${name}:"${value}"`).join(",");
 	const descriptions = ARGUMENTS.map(({ name, desc }) => `${name}: ${desc.join("\\n")}`).join("\\n\\n");

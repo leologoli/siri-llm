@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { bundleOptions } from "./bundle-options.mjs";
-import { renderLoon, renderModule, renderQuanX, renderShadowrocket, renderStash } from "./src/module.mjs";
+import { renderCdnModule, renderLoon, renderModule, renderQuanX, renderShadowrocket, renderStash } from "./src/module.mjs";
 
 /**
  * 构建：把入口打成各个代理工具都能直接加载的单文件脚本（dist/），
@@ -28,5 +28,7 @@ const files = {
 	"Siri.LLM.stoverride": renderStash(options),
 	"Siri.LLM.shadowrocket.sgmodule": renderShadowrocket(options),
 };
+const cdnModule = renderCdnModule(options);
+if (cdnModule) files["Siri.LLM.cdn.sgmodule"] = cdnModule;
 for (const [file, text] of Object.entries(files)) writeFileSync(file, text);
 console.log(`配置：${Object.keys(files).join("、")}（脚本路径：${scriptBase ? `${scriptBase}/…` : "文件名"}）`);

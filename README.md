@@ -39,6 +39,10 @@ Gemini、ChatGPT 和 Grok 可以基于你发来的照片或刚画的图改图。
 
 https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.sgmodule
 
+如果 GitHub Raw 返回 503，可改用下面的 jsDelivr 订阅。模块、脚本和图标均从 jsDelivr 加载。两个订阅只启用一个。
+
+https://cdn.jsdelivr.net/gh/leologoli/siri-llm@main/Siri.LLM.cdn.sgmodule
+
 ### Loon 插件
 
 https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.lpx

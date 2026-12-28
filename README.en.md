@@ -39,6 +39,10 @@ Enable MITM and trust the certificate first, then install for your tool.
 
 https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.sgmodule
 
+If GitHub Raw returns 503, use this jsDelivr subscription for the module, scripts and icon. Enable only one subscription at a time.
+
+https://cdn.jsdelivr.net/gh/leologoli/siri-llm@main/Siri.LLM.cdn.sgmodule
+
 ### Loon Plugin
 
 https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.lpx

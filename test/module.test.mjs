@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ARGUMENTS } from "../src/arguments.mjs";
 import { parseArgument, resolveConfig } from "../src/config.mjs";
 import { ENTRY_PATH, IMAGE_HOST, IMAGE_PATH, OAUTH_HOST, PANEL_PATH, PATTERNS, SIRI_HOST } from "../src/constants.mjs";
-import { renderModule } from "../src/module.mjs";
+import { renderCdnModule, renderModule } from "../src/module.mjs";
 
 const mod = renderModule({ version: "1.2.3", date: "2026-11-05 03:12:00" });
 const lines = mod.split("\n");
@@ -140,5 +140,19 @@ test("script-path：默认相对路径；给了网址前缀就拼成完整网址
 	const online = renderModule({ version: "1", date: "d", scriptBase: "https://raw.example.com/me/repo/main/dist/" }).split("\n");
 	for (const name of ["request", "account", "image", "web", "panel"]) {
 		assert.ok(online.find(l => l.startsWith(`SiriLLM.${name} = `)).includes(`script-path=https://raw.example.com/me/repo/main/dist/SiriLLM.${name}.js,`), name);
+	}
+});
+
+test("Surge 备用订阅用同一仓库的 jsDelivr 地址加载图标和全部脚本", () => {
+	const options = { version: "1.7.9", date: "d", scriptBase: "https://raw.githubusercontent.com/user/siri-llm/dev-1/dist/" };
+	const root = "https://cdn.jsdelivr.net/gh/user/siri-llm@dev-1";
+	const cdn = renderCdnModule(options);
+	assert.ok(cdn.includes(`#!icon = ${root}/icons/siri-llm.png`));
+	assert.ok(!cdn.includes("raw.githubusercontent.com"));
+	for (const name of ["request", "account", "image", "web", "panel"]) {
+		assert.ok(cdn.includes(`script-path=${root}/dist/SiriLLM.${name}.js,`));
+	}
+	for (const scriptBase of [undefined, "", "https://example.org/dist"]) {
+		assert.equal(renderCdnModule({ ...options, scriptBase }), undefined);
 	}
 });
