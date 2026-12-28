@@ -29,31 +29,33 @@ Gemini, ChatGPT, and Grok can edit the photos you send or the image you just dre
 After installing and enabling MITM, go to iOS Settings → Qwen → Feedback & Complaints, and the browser will open the settings panel directly.
 Models, keys, prompts, and individual toggles can all be changed there. Surge, Loon, and Stash can also set them through module / plugin / override arguments.
 
+This fork supports **OpenAI key failover**. Choose ChatGPT and enter keys in priority order in the key field or `OpenAIKey`, for example `sk-first|sk-second|sk-third`. See [OpenAI key failover](docs/USAGE.en.md#openai-key-failover).
+
 ## Installation
 
 Enable MITM and trust the certificate first, then install for your tool.
 
 ### Surge/Egern Module
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.sgmodule
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.sgmodule
 
 ### Loon Plugin
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.lpx
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.lpx
 
 ### Quantumult X Remote Rewrite
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.quanx.conf
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.quanx.conf
 
 ### Stash Override
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.stoverride
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.stoverride
 
 Override arguments require Stash 5.0 or later.
 
 ### Shadowrocket Module
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
 
 Scripts use the WebView engine, requiring Shadowrocket 2.2.78 or later.
 

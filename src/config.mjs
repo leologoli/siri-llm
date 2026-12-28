@@ -86,6 +86,15 @@ export function parseArgument(raw) {
 	return result;
 }
 
+/** OpenAI 的多把密钥按填写顺序去重。请求构造器只接触第一把，备用密钥由发送层逐一使用。 */
+export const openAIKeys = raw => [...new Set(raw.split(/[|,\uFF0C\r\n]/).map(part => part.trim().replace(/^Bearer\s+/i, "")).filter(Boolean))];
+
+function credentials(name, raw) {
+	if (name !== "openai") return { key: raw.replace(/^Bearer\s+/i, "") };
+	const keys = openAIKeys(raw);
+	return { key: keys[0] ?? "", ...(keys.length > 1 && { keys }) };
+}
+
 /** 能画图的内置服务商名称（自定义服务商另算：OpenAI 兼容和 Responses 格式的都能画图） */
 export const IMAGE_PROVIDERS = Object.keys(PROVIDERS).filter(name => PROVIDERS[name].image);
 
@@ -121,15 +130,15 @@ function resolveImage(args) {
 	if (!preset?.image) return { ok: false, error: `ImageProvider 填得不对（${raw}）。可以填：${IMAGE_PROVIDERS.join("、")}，留空表示不画图。` };
 
 	const model = text("ImageModel") || preset.image.model;
-	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
+	const auth = credentials(name, text(`${preset.arg}Key`));
 	const baseURL = name === "relay" ? normalizeRelayURL(text("RelayURL")) : preset.baseURL;
 	const failed = error => ({ ok: false, error, label: preset.label });
 	if (!baseURL) return failed("画图用的中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
 	if (!model) return failed("画图的模型名称（ImageModel）没填。");
 	const gone = imagenGone(baseURL, model);
 	if (gone) return failed(gone);
-	if (!key && name !== "relay") return failed(`${preset.label} 的密钥（${preset.arg}Key）没填，画图要用它。`);
-	return { ok: true, provider: name, label: preset.label, baseURL, key, model, ...(name === "relay" && editPermission(args, baseURL)), ...imageExtra(baseURL, model, preset.image.body?.(model), text("ImageThinkingLevel")) };
+	if (!auth.key && name !== "relay") return failed(`${preset.label} 的密钥（${preset.arg}Key）没填，画图要用它。`);
+	return { ok: true, provider: name, label: preset.label, baseURL, ...auth, model, ...(name === "relay" && editPermission(args, baseURL)), ...imageExtra(baseURL, model, preset.image.body?.(model), text("ImageThinkingLevel")) };
 }
 
 /**
@@ -183,7 +192,7 @@ export function resolveImageConfig(args) {
 function resolveBuiltin(name, text) {
 	const preset = PROVIDERS[name];
 	const model = text(`${preset.arg}Model`) || preset.model;
-	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
+	const auth = credentials(name, text(`${preset.arg}Key`));
 	const failed = error => ({ ok: false, error, provider: name, label: preset.label, model });
 	const body = preset.body?.(model) ?? {};
 
@@ -198,14 +207,14 @@ function resolveBuiltin(name, text) {
 	}
 	if (!model) return failed(`${preset.label} 的模型名称（${preset.arg}Model）没填。`);
 	// 自己部署的中转可能不需要密钥，只有官方服务商必须填
-	if (!key && name !== "relay") return failed(`${preset.label} 的密钥（${preset.arg}Key）没填。`);
+	if (!auth.key && name !== "relay") return failed(`${preset.label} 的密钥（${preset.arg}Key）没填。`);
 	return {
 		ok: true,
 		provider: name,
 		label: preset.label,
 		format,
 		baseURL,
-		key,
+		...auth,
 		model,
 		vision: preset.vision && !preset.textOnly?.test(model),
 		site: name === "relay" ? (/^https?:\/\/[^/]+/i.exec(baseURL)?.[0] ?? "") : preset.site,

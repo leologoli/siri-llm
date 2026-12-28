@@ -252,7 +252,7 @@ export function client(boot) {
 		const name = keyName(item);
 		const info = view.secrets[name];
 		const clearing = Object.hasOwn(draft, name) && draft[name] === "";
-		let hint = keyOptional(item) ? "没有可以留空" : "必填";
+		let hint = item.id === "openai" ? "多把密钥用 | 分隔" : keyOptional(item) ? "没有可以留空" : "必填";
 		if (info) hint = "已填写" + (info.hint ? " " + info.hint : "");
 		if (clearing) hint = "保存后会清除";
 		const input = h("input", {
@@ -654,7 +654,7 @@ export function client(boot) {
 		rows.push(thinking.slot);
 		rows.push(secretRow("密钥", item), clearKeyRow(item, "model"));
 		const thinkingNote = resolveThinkingSpec("chat", chatModel()).note;
-		const baseNote = item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
+		const baseNote = item.id === "openai" ? "多把 API 密钥用 | 分隔，失败时按顺序切换。修改时请填入全部密钥。" : item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
 		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
 	};
 
@@ -714,7 +714,7 @@ export function client(boot) {
 				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
 			}
 		}
-		const same = item && item.id === chat.id ? "和对话用的是同一把密钥。\n" : "";
+		const same = item && item.id === chat.id ? (item.id === "openai" ? "与对话共用密钥。\n" : "和对话用的是同一把密钥。\n") : "";
 		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题照常联网。\n" : "";
 		return group("绘图", rows, item ? searching + same + "对话模型需要支持工具调用，才能自己决定要不要画图。\n图片要小于 9 MB。" : "选一家，就能让 Siri 画图。\n画图和对话用同一家的密钥。");
 	};

@@ -1,4 +1,4 @@
-import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
+import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL, openAIKeys } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
@@ -165,6 +165,17 @@ for (const { arg, label } of Object.values(PROVIDERS)) {
 	RULES[`${arg}Key`] = secret(`${label} 的密钥`);
 	RULES[`${arg}Model`] = model(`${label} 的模型名称`);
 }
+
+// 长度限制按单把密钥计算，避免多把项目密钥一起超过 400 字符。
+RULES.OpenAIKey = raw => {
+	const keys = openAIKeys(raw);
+	if (raw.trim() && !keys.length) return fail("请填写 OpenAI 密钥。");
+	for (const key of keys) {
+		const result = secret("ChatGPT 的密钥")(key);
+		if (result.error) return result;
+	}
+	return ok(keys.join("|"));
+};
 
 /**
  * 自定义服务商里每一项设置的规则（名字是 Custom_<编号>_<项>，项见 custom.mjs 的 CUSTOM_FIELDS）。

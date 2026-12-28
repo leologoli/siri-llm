@@ -3,7 +3,7 @@ import { ARGUMENTS } from "./arguments.mjs";
 import { cachedBalance, getBalance, supportsBalance } from "./balance.mjs";
 import { bytesToBase64 } from "./bytes.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
-import { TIMEOUT, defaultSystemPrompt, maskKey, resolveConfig, resolveImageConfig } from "./config.mjs";
+import { TIMEOUT, defaultSystemPrompt, maskKey, openAIKeys, resolveConfig, resolveImageConfig } from "./config.mjs";
 import { USER_AGENT } from "./constants.mjs";
 import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, parseProviderId } from "./custom.mjs";
 import { describeFeatures } from "./features.mjs";
@@ -91,9 +91,11 @@ export function buildView() {
 	const secrets = {};
 	for (const { name, value } of ARGUMENTS) {
 		if (SECRET_NAMES.has(name)) {
-			const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
+			const raw = args[name] ?? "";
+			const keys = name === "OpenAIKey" ? openAIKeys(raw) : [raw.replace(/^Bearer\s+/i, "")];
+			const key = keys[0];
 			// 只给前端「有没有填」和遮住的样子；太短的密钥连遮住的样子也不给
-			secrets[name] = key ? { hint: key.length > 12 ? maskKey(key) : "" } : null;
+			secrets[name] = key ? { hint: keys.length > 1 ? `${keys.length} 把` : key.length > 12 ? maskKey(key) : "" } : null;
 		} else {
 			values[name] = args[name] ?? value;
 		}

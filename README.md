@@ -29,31 +29,33 @@ Gemini、ChatGPT 和 Grok 可以基于你发来的照片或刚画的图改图。
 装好并开启 MITM 后，打开 iOS 设置 → 千问 → 反馈与申诉，浏览器会直接打开设置面板。
 模型、密钥、提示词和每一项开关都在里面改，Surge、Loon、Stash 也可以在模块 / 插件 / 覆写参数里填。
 
+本分支支持 **OpenAI 多密钥自动切换**。选择 ChatGPT，在「密钥」或 `OpenAIKey` 中按优先顺序填写 `sk-first|sk-second|sk-third`。发生认证失败、限流或网络错误时，脚本会依次尝试下一把。详见[使用说明](docs/USAGE.md#openai-多密钥)。
+
 ## 安装
 
 先开启 MITM 并信任证书，再按你用的工具安装。
 
 ### Surge/Egern 模块
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.sgmodule
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.sgmodule
 
 ### Loon 插件
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.lpx
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.lpx
 
 ### Quantumult X 远程重写
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.quanx.conf
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.quanx.conf
 
 ### Stash 覆写
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.stoverride
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.stoverride
 
 覆写参数需要 Stash 5.0 及以上。
 
 ### Shadowrocket 模块
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
+https://raw.githubusercontent.com/leologoli/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
 
 脚本用 WebView 引擎，需要 Shadowrocket 2.2.78 及以上。
 

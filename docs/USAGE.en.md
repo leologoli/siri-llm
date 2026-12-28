@@ -126,6 +126,14 @@ These are all OpenAI-compatible APIs. Set `Provider` to `relay`, and fill in the
 | Volcengine Ark (Doubao) | `https://ark.cn-beijing.volces.com/api/v3` |
 | Local Ollama | `http://<your-computer-LAN-address>:11434/v1` |
 
+## OpenAI key failover
+
+Choose the built-in ChatGPT provider (`Provider=openai`). Enter a single key or a list such as `sk-first|sk-second|sk-third` in the panel or in `OpenAIKey`. A saved panel value takes precedence over module arguments. The panel shows only the count for multiple keys. Enter the full list when editing it.
+
+- Each call starts with the first key, skips duplicates and empty entries, and stops on success. This covers chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation. Relay and custom provider settings are unchanged.
+- Network failures, timeouts, HTTP 401, 402, 403, 408, 429, 5xx and specific 400 or 404 errors for invalid keys, exhausted quota or unavailable models trigger failover. Other request validation errors return immediately.
+- All attempts share one timeout budget. A timed-out request may still run on the server and incur charges alongside the next attempt. Keys sharing a project may also share quota limits.
+
 ## Custom Providers
 
 When the built-in providers are not enough, add your own in the settings panel, up to 20: "Model" page → provider dropdown → last item "+ Add provider…" → choose a template → fill in model and key → "Save". Each provider has its own name, URL, key, and model, and can be switched from the dropdown at any time.

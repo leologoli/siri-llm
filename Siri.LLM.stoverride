@@ -4,8 +4,8 @@ author: 'baby'
 homepage: 'https://github.com/SirilLM/siri-llm'
 icon: 'https://raw.githubusercontent.com/SirilLM/siri-llm/main/icons/siri-llm.png'
 category: 'AI'
-date: '2026-12-19'
-version: '1.7.0'
+date: '2026-12-28'
+version: '1.7.1'
 arguments-version: 1
 arguments:
   Provider:
@@ -47,7 +47,7 @@ arguments:
   OpenAIKey:
     type: input
     title: '[ChatGPT] 密钥'
-    description: '在官方开发者平台创建，网页版的订阅登录不能用。'
+    description: '在官方开发者平台创建，网页版的订阅登录不能用。多把密钥用 | 分隔，失败时按顺序切换。'
   OpenAIModel:
     type: input
     title: '[ChatGPT] 模型名称'
@@ -254,17 +254,17 @@ tiles:
 
 script-providers:
   SiriLLM.request:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.request.js
+    url: https://raw.githubusercontent.com/leologoli/siri-llm/main/dist/SiriLLM.request.js
     interval: 86400
   SiriLLM.account:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.account.js
+    url: https://raw.githubusercontent.com/leologoli/siri-llm/main/dist/SiriLLM.account.js
     interval: 86400
   SiriLLM.image:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.image.js
+    url: https://raw.githubusercontent.com/leologoli/siri-llm/main/dist/SiriLLM.image.js
     interval: 86400
   SiriLLM.web:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.web.js
+    url: https://raw.githubusercontent.com/leologoli/siri-llm/main/dist/SiriLLM.web.js
     interval: 86400
   SiriLLM.panel:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.panel.js
+    url: https://raw.githubusercontent.com/leologoli/siri-llm/main/dist/SiriLLM.panel.js
     interval: 86400

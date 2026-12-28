@@ -78,6 +78,36 @@ export async function fetchWithRetry(request, now = Date.now, pause = wait) {
 	return fetch({ ...request, timeout: left - BUSY_PAUSE_MS / 1000 });
 }
 
+/** 只对内置 OpenAI 多密钥启用。共用一个截止时间，给后续密钥留出时间，每把最多发一次。 */
+export async function fetchWithKeys(source, request, single = fetchWithRetry, now = Date.now) {
+	const { keys } = source;
+	if (source.provider !== "openai" || !keys) return single(request);
+	const deadline = now() + request.timeout * 1000;
+	let reason;
+	for (const [index, key] of keys.entries()) {
+		const left = Math.floor((deadline - now()) / 1000);
+		if (left < 1) break;
+		const remaining = keys.length - index;
+		// 备用密钥每把预留至多 10 秒，时间不足时均分。
+		const timeout = Math.max(1, Math.floor(left / remaining), left - 10 * (remaining - 1));
+		const headers = { ...request.headers, Authorization: `Bearer ${key}` };
+		let response;
+		try {
+			response = await fetch({ ...request, headers, timeout });
+		} catch {
+			// 网络错误可能包含请求头，不回显到日志和面板。
+			reason = "网络错误或超时";
+			continue;
+		}
+		const status = Number(response.status);
+		if (status >= 200 && status < 300) return response;
+		const keyError = [400, 404].includes(status) && /"(?:model_not_found|billing_hard_limit_reached|insufficient_quota|invalid_api_key)"/.test(response.body);
+		if (!keyError && ![401, 402, 403, 408, 429].includes(status) && status < 500) return response;
+		reason = `HTTP ${status}`;
+	}
+	throw new Error(`OpenAI 请求失败（${reason ?? "超时"}）`);
+}
+
 /**
  * 拼出接口地址。用户已经写到完整接口（以 path 结尾）时原样使用。
  * @param {string} baseURL 接口前缀，如 https://api.x.ai/v1
@@ -507,7 +537,7 @@ export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeou
 	const request = buildRequest(cfg, `${system}\n\n${describeNow(now)}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
 	let response;
 	try {
-		response = await fetchWithRetry({ url: request.url, method: "POST", headers: request.headers, body: request.body, timeout, ...(cfg.policy && { policy: cfg.policy }) });
+		response = await fetchWithKeys(cfg, { url: request.url, method: "POST", headers: request.headers, body: request.body, timeout, ...(cfg.policy && { policy: cfg.policy }) });
 	} catch (error) {
 		throw new UpstreamError(`连不上模型服务：${failureText(error)}`);
 	}
