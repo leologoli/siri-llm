@@ -102,7 +102,8 @@ button.row{border:0;background:none;text-align:left}
 .key-id{display:flex;flex:none;flex-direction:column;min-width:3.4em;line-height:1.35;font-variant-numeric:tabular-nums}
 .key-tail{color:var(--muted);font:12px/1.4 ui-monospace,monospace;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
 .key-id~.grow .value{font-size:13px;text-wrap:balance}
-.key-id~.link{min-height:44px;padding:0 3px}
+.key-id~.link{min-height:44px;min-width:38px;padding:0 3px}
+.key-id~.badge{min-width:38px;justify-content:center}
 .key-row .remove-key{color:var(--bad)}
 .search{margin:0 0 12px;padding:0 12px;border:.5px solid var(--line-strong);border-radius:9px;background:var(--field)}
 input.secret{-webkit-text-security:disc}

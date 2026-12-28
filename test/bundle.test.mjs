@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import { bundleOptions } from "../bundle-options.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
 import { IMAGE_HOST, IMAGE_PATH } from "../src/constants.mjs";
+import { STYLE } from "../src/web-style.mjs";
 import { runPage } from "./fake-dom.mjs";
 import { createGlassEnv } from "./glass-env.mjs";
 import { argString, composeBody, fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
@@ -216,6 +217,16 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	const token = new URL(link).searchParams.get("t");
 	const page = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: link, argument });
 	assert.equal(page.response.status, 200);
+	// 压缩变量名后，声明和引用仍要一一对应。
+	const css = page.response.body.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
+	const canonical = text => {
+		const ids = new Map();
+		return text.replace(/--[\w-]+/g, name => {
+			if (!ids.has(name)) ids.set(name, ids.size);
+			return "--" + ids.get(name);
+		});
+	};
+	assert.equal(canonical(css), canonical(STYLE));
 	const [glassScript, script] = scriptsOf(page.response.body);
 	assert.ok(isAscii(glassScript) && isAscii(script), "打包后放进页面的脚本全是 ASCII");
 
@@ -285,6 +296,14 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	assert.deepEqual(up.requests.slice(-3).map(r => r.headers.authorization), ["Bearer oldSecretA", "Bearer replaceSecret", "Bearer addedSecret"]);
 	assert.match(panel.section("OpenAI 密钥").textContent, /已测 3\/3 · 成功 3 · 失败 0/);
 	assert.equal(panel.value("OpenAI 密钥", "Key 3"), "请求 2 · 失败 0");
+	const beforeSwitch = up.requests.length;
+	panel.row("OpenAI 密钥", "Key 2").findAll(node => node.textContent === "切换")[0].click();
+	await panel.settle();
+	assert.equal(panel.row("OpenAI 密钥", "Key 2").querySelector(".badge").textContent, "当前");
+	assert.equal(up.requests.length, beforeSwitch);
+	panel.button("测试连接").click();
+	await panel.settle();
+	assert.equal(up.requests.at(-1).headers.authorization, "Bearer replaceSecret");
 	assert.doesNotMatch(panel.dump(), /oldSecret|replaceSecret|addedSecret/);
 });
 

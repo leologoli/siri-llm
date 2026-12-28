@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { STYLE } from "./src/web-style.mjs";
 import { ARGUMENTS } from "./src/arguments.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
@@ -30,8 +31,17 @@ export const bundleOptions = {
 	define: { __SIRI_LLM_VERSION__: JSON.stringify(version) },
 	// 运行时只有设置面板使用参数表。安装说明只用于生成各平台配置，不必打包进脚本。
 	plugins: [{
-		name: "panel-defaults",
+		name: "panel-assets",
 		setup(build) {
+			// 样式表中的变量仅在表内使用，打包时将声明与引用一起缩短。
+			build.onLoad({ filter: /[\\/]src[\\/]web-style\.mjs$/ }, () => {
+				const names = new Map();
+				const css = STYLE.replace(/(?<=var\()--[\w-]+|--[\w-]+(?=:)/g, name => {
+					if (!names.has(name)) names.set(name, "--v" + names.size.toString(36));
+					return names.get(name);
+				});
+				return { contents: "export const STYLE = " + JSON.stringify(css) + ";" };
+			});
 			build.onLoad({ filter: /[\\/]src[\\/]arguments\.mjs$/ }, () => ({
 				contents: `export const ARGUMENTS = ${JSON.stringify(ARGUMENTS.map(({ name, value }) => [name, value]))}.map(([name, value]) => ({ name, value }));`,
 			}));

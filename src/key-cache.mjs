@@ -13,17 +13,28 @@ export function fingerprint(key) {
 export function keyPreference(keys) {
 	const id = fingerprint(keys.join("|"));
 	let start = 0;
+	let generation = 0;
 	try {
 		const saved = Storage.getItem(LAST_KEY);
+		generation = saved?.generation ?? 0;
 		if (saved?.id === id && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < keys.length) start = saved.index;
 	} catch {
 		// 本地存储不可读时仍然可以正常调用。
 	}
 	return {
 		start,
+		// 手动切换后，先前发出、稍后才成功的请求不能覆盖用户的选择。
+		select(index) {
+			try {
+				return Storage.setItem(LAST_KEY, { id, index, generation: generation + 1 });
+			} catch {
+				return false;
+			}
+		},
 		remember(index) {
 			try {
-				Storage.setItem(LAST_KEY, { id, index });
+				if ((Storage.getItem(LAST_KEY)?.generation ?? 0) !== generation) return;
+				Storage.setItem(LAST_KEY, { id, index, generation });
 			} catch {
 				// 保存失败不能影响已经成功的请求。
 			}

@@ -192,7 +192,7 @@ export function client(boot) {
 		const key = resolveModelKey(item, config);
 		return h("span", { class: "chip", "data-model": key }, icon("model_" + key, 33));
 	};
-	const linkButton = (text, onclick, disabled) => h("button", { type: "button", class: "link", onclick, disabled }, text);
+	const linkButton = (text, onclick, disabled, aria) => h("button", { type: "button", class: "link", onclick, disabled, "aria-label": aria }, text);
 
 	/** 加载时用 iconic 保持文字居中。 */
 	const button = ({ text, onclick, primary, danger, small, disabled, busy }) =>
@@ -416,6 +416,23 @@ export function client(boot) {
 		);
 	};
 
+	let switching = false;
+	async function switchKey(index) {
+		if (switching) return;
+		switching = true;
+		const page = view;
+		renderOne("keyStats");
+		const result = await api("switch-key", { index, revision: view.keyEditor.revision });
+		switching = false;
+		if (page !== view || !result.ok) {
+			renderOne("keyStats");
+			if (page === view) toast(result.error, "bad");
+			return;
+		}
+		refreshId++;
+		applyRuntime(result);
+	}
+
 	let keyTests = { rows: [] };
 
 	// 批量测试逐行执行。保存或重置后，旧队列自动失效。
@@ -458,12 +475,12 @@ export function client(boot) {
 				const title = "Key " + (i + 1);
 				return row(
 					keyLabel(title, tail),
-					i + 1 === usage.current ? badge("当前", "accent") : null,
 					grow(
 						h("div", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
 						r && !r.busy ? h("div", { class: "value " + (r.ok ? "good" : "bad"), "aria-live": "polite" }, r.ok ? "成功" : "失败 " + r.error, r.ms == null ? "" : SEP + seconds(r.ms)) : null,
 					),
-					h("button", { type: "button", class: "link", "aria-label": "测试 " + title, disabled: running || r?.busy, onclick: () => testKeys(i) }, r?.busy ? "测试中" : "测试"),
+					linkButton(r?.busy ? "测试中" : "测试", () => testKeys(i), running || r?.busy, "测试 " + title),
+					i + 1 === usage.current ? badge("当前", "accent") : linkButton("切换", () => switchKey(i), switching, "切换到 " + title),
 				);
 			})),
 		);
@@ -547,7 +564,7 @@ export function client(boot) {
 		return draft;
 	};
 
-	/** 思考强度行（包在独立 slot 里，手改模型名时原地切换下拉/输入框，不打断模型输入框焦点） */
+	/** 独立刷新思考强度，不打断模型输入。 */
 	const thinkingSlotRow = (target, settingName, getModel) => {
 		const slot = h("div", { class: "slot" });
 		const render = () => {
@@ -568,7 +585,7 @@ export function client(boot) {
 		return { slot, refresh: render };
 	};
 
-	/** 下拉框里要有的选项：内置的和自定义的；当前值指着一份已经删掉的自定义服务商时，补一项「已删除」，免得显示成一串编号 */
+	/** 为已删除的自定义服务商补一个占位选项。 */
 	const providerOptions = (name, first) => {
 		const raw = val(name);
 		const options = [...first, ...providers(val).filter(entry => name !== "ImageProvider" || entry.image).map(entry => ({ value: entry.id, label: entry.label }))];
@@ -576,7 +593,7 @@ export function client(boot) {
 		return options;
 	};
 
-	/** 对话用的服务商下拉框：最后一项「添加服务商」不是一个值，点它会弹出模板列表 */
+	/** 最后一项打开模板列表。 */
 	const providerRow = () =>
 		selectRow({
 			title: "服务商",
@@ -590,7 +607,6 @@ export function client(boot) {
 			},
 		});
 
-	/** 一份自定义服务商的卡片：名称、接口格式、地址、模型、密钥，高级选项折叠着，最后是删除 */
 	const customCard = item => {
 		const id = item.cid;
 		const field = name => fieldName(id, name);
@@ -790,7 +806,6 @@ export function client(boot) {
 
 	// ---------- 联网搜索 ----------
 
-	/** 当前对话配置的接口格式（含中转和自定义服务商） */
 	const chatFormat = () => {
 		const item = provider();
 		if (item.relay) return val("RelayFormat") || "openai";
@@ -812,7 +827,6 @@ export function client(boot) {
 		return null;
 	};
 
-	/** 联网搜索现在是不是打开（含还没保存的修改） */
 	const searchOn = () => Boolean(searchCapability()) && val("WebSearch") === "1";
 	const searchExclusiveOn = () => Boolean(searchCapability()?.exclusive) && val("WebSearch") === "1";
 
@@ -845,14 +859,13 @@ export function client(boot) {
 
 	// ---------- 提示词页 ----------
 
-	/** 三份提示词：每一类请求一份 */
 	const PROMPTS = {
 		SystemPrompt: { title: "Siri 对话提示词", builtin: () => (val("ImageProvider") ? view.builtin.draw : view.builtin.plain), notes: "每次提问，手机上的当前时间会自动附在最后。" },
 		ComposePrompt: { title: "写作工具提示词", builtin: () => view.builtin.compose, notes: "给写作工具里的「撰写」用。\n输出格式的要求（正文加三条修改建议）会自动附在后面，不用写。\n每次请求，手机上的当前时间会自动附在最后。" },
 		VisionPrompt: { title: "视觉智能提示词", builtin: () => view.builtin.vision, notes: "给相机识图用，照片会连同提示词一起交给模型。\n每次请求，手机上的当前时间会自动附在最后。" },
 	};
 
-	/** 一份提示词：折叠着只显示是「内置」还是「自定义」，点开才能看和改。选自定义时先带出内置内容，方便在它的基础上改 */
+	/** 切到自定义时预填内置提示词。 */
 	const promptCard = name => {
 		const def = PROMPTS[name];
 		const builtin = def.builtin();
@@ -909,7 +922,6 @@ export function client(boot) {
 
 	const introCard = () => h("div", { class: "intro" }, h("p", {}, "这里决定哪些请求交给你的模型。"), h("p", {}, "靠请求里的 User-Agent 认出是哪个功能发的。"), h("p", {}, "关掉的那一项，原样交给千问。"), h("p", {}, "默认全部打开，改完要点「保存」。"));
 
-	/** 一类接管：开关 + 说明（做什么、打开会怎样、关闭会怎样）+ 识别依据。当前的状态那一条会高亮 */
 	const featureCard = item => {
 		const on = featureOn(item);
 		return h(
@@ -1009,7 +1021,6 @@ export function client(boot) {
 
 	const BUILDERS = { hero: heroCard, keyStats: keyStatsCard, stats: statsCard, takeover: takeoverCard, history: historyCard, model: modelCard, search: searchCard, test: testCard, image: imageCard, intro: introCard, look: lookCard, general: generalCard, maintenance: maintenanceCard, about: aboutCard };
 
-	/** 按 id 生成一张卡片 */
 	const build = id => {
 		if (id.startsWith("prompt:")) return promptCard(id.slice(7));
 		if (id.startsWith("feature:")) return featureCard(view.features.find(item => item.id === id.slice(8)));
@@ -1041,11 +1052,10 @@ export function client(boot) {
 		...PAGES.map(item => h("button", { type: "button", class: "tab", "aria-current": item.id === ui.page ? "page" : null, onclick: () => go(item.id) }, h("span", { class: "ico" }, icon(item.glyph, 22)), h("span", { class: "tab-label" }, item.label))),
 	];
 
-	/** 应用壳的三个部分，和当前页面里每张卡片的容器 */
 	const chrome = {};
 	const slots = new Map();
 
-	/** 重画整个应用壳和当前页面（保存、恢复这类会改变设置的操作之后用） */
+	/** 保存或恢复后重画应用壳和当前页。 */
 	function renderAll() {
 		chrome.header = h("header", { class: "appbar" });
 		chrome.nav = h("nav", { class: "tabs", "aria-label": "页面" });
@@ -1060,7 +1070,7 @@ export function client(boot) {
 		chrome.nav.replaceChildren(...navKids());
 	}
 
-	/** 重画当前页面里的全部卡片（服务商这类会改变页面结构的选项变化时用） */
+	/** 页面结构变化后重画所有卡片。 */
 	function renderPage() {
 		slots.clear();
 		chrome.page.replaceChildren(
@@ -1115,7 +1125,7 @@ export function client(boot) {
 		);
 	}
 
-	/** 没有设置数据可以显示时（载入中、过期、连不上）整个页面换成一张说明 */
+	/** 没有数据时显示整页提示。 */
 	function notice(title, message) {
 		app.replaceChildren(h("main", { class: "notice" }, logo(), h("h1", {}, title), h("p", {}, message)));
 	}
@@ -1344,7 +1354,7 @@ export function client(boot) {
 		fill();
 	}
 
-	/** 添加服务商：弹出模板列表，点一个就照它新建一份自定义服务商（还只是草稿，点「保存」才写入） */
+	/** 添加服务商只改草稿。 */
 	function openTemplates() {
 		ui.sheet = { target: "templates" };
 		const body = openSheet("添加服务商");
@@ -1369,7 +1379,7 @@ export function client(boot) {
 		}
 	}
 
-	/** 照模板新建一份自定义服务商，并选用它；名字和已有的重复时加个序号 */
+	/** 套用模板并选择新服务商。 */
 	function addCustom(template) {
 		const ids = idsOf(val);
 		closeSheet();
@@ -1387,7 +1397,7 @@ export function client(boot) {
 		renderPage();
 	}
 
-	/** 删除一份自定义服务商：先问一句；只是改草稿（把它从编号清单里去掉），点「保存」才真的删（它的设置、密钥由保存时一起清掉） */
+	/** 先从草稿移除，保存时才清除设置和密钥。 */
 	async function deleteCustom(id) {
 		const name = customItem(id, val).label;
 		if (!(await ask("删除服务商", "把「" + name + "」从列表里去掉？\n点「保存」后才真的删除，点「放弃」可以恢复。", { confirm: "删除", danger: true }))) return;

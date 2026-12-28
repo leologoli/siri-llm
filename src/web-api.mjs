@@ -9,7 +9,7 @@ import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, pa
 import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
 import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
-import { clearKeyStats, fingerprint, keyTail, openAIKeyStats } from "./key-cache.mjs";
+import { clearKeyStats, fingerprint, keyPreference, keyTail, openAIKeyStats } from "./key-cache.mjs";
 import { callModel, failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
@@ -249,11 +249,22 @@ async function test({ values, prompt }) {
 	return { ok: result.ok, label: cfg.label, model: cfg.model, ms: result.ms, ...(result.ok ? { reply, ...(sources && { sources }) } : { error: result.error }) };
 }
 
+function selectedKeys(args, revision, index) {
+	const keys = checkedKeys(args, revision);
+	if (!Number.isInteger(index) || index < 0 || index >= keys.length) throw new ApiError("密钥编号无效。");
+	return keys;
+}
+
+function switchKey({ index, revision }) {
+	const keys = selectedKeys(loadArgs(), revision, index);
+	if (!keyPreference(keys).select(index)) throw new ApiError("无法保存当前密钥，请重试。", 500);
+	return buildView();
+}
+
 /** 仅用指定的已保存密钥，既不读写优先位置，也不回传上游正文或网络错误原文。 */
 async function testKey({ index, revision }) {
 	const args = loadArgs();
-	const keys = checkedKeys(args, revision);
-	if (!Number.isInteger(index) || index < 0 || index >= keys.length) throw new ApiError("密钥编号无效。");
+	const keys = selectedKeys(args, revision, index);
 	const { OpenAIModel, Timeout, Policy } = args;
 	const cfg = resolveConfig({ Provider: "openai", OpenAIKey: keys[index], OpenAIModel, Timeout, Policy });
 	const started = Date.now();
@@ -338,6 +349,7 @@ const ACTIONS = {
 	save,
 	test,
 	"test-key": testKey,
+	"switch-key": switchKey,
 	models,
 	draw,
 	balance,

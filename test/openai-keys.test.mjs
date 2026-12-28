@@ -378,3 +378,75 @@ test("全部测试遇到密钥顺序变化时中止，避免按旧编号测试�
 	assert.match(panel.row(title, "Key 2").textContent, /密钥列表已更新/);
 	assert.equal(panel.calls.filter(call => call.action === "test-key").length, 2);
 });
+
+test("切换同尾号密钥立即保存，不调用模型、不改变统计或测试结果，失败后继续按顺序切换", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "firstSecret1234", OpenAIKey3: "secondSecret1234", OpenAIKey5: "thirdSecret1234" } });
+	const title = "OpenAI 密钥";
+	const row = i => panel.row(title, "Key " + i);
+	const button = i => row(i).findAll(n => n.tagName === "BUTTON" && n.textContent === "切换")[0];
+	const cfg = config("firstSecret1234|secondSecret1234|thirdSecret1234");
+	const calls = stubHttp(t, "post", (_, done, n) => respond(done, n === 2 ? 401 : 200, answer));
+	assert.equal(button(1), undefined);
+	row(2).querySelector("button").click();
+	await panel.settle();
+	const before = openAIKeyStats(cfg).items;
+	const select = button(2);
+	assert.equal(select.getAttribute("aria-label"), "切换到 Key 2");
+	select.click();
+	select.click();
+	assert.equal(button(3).disabled, true);
+	await panel.settle();
+	assert.equal(calls.length, 1);
+	assert.equal(panel.calls.filter(c => c.action === "switch-key").length, 1);
+	assert.deepEqual(openAIKeyStats(cfg), { current: 2, items: before });
+	assert.equal(row(2).querySelector(".badge").textContent, "当前");
+	assert.match(row(2).textContent, /成功 ·/);
+	assert.equal(button(2), undefined);
+	assert.ok(button(1));
+	assert.equal(panel.barShown(), false);
+	assert.match(renderPanel(cfg, {}).content, /当前 Key 2 …1234/);
+	assert.doesNotMatch(JSON.stringify(panel.calls) + panel.dump() + JSON.stringify([...surge.store]), /firstSecret|secondSecret|thirdSecret/);
+	await callModel(cfg, []);
+	await callModel(cfg, []);
+	assert.deepEqual(auth(calls), ["Bearer secondSecret1234", "Bearer secondSecret1234", "Bearer thirdSecret1234", "Bearer thirdSecret1234"]);
+	panel.cardButton(title, "刷新").click();
+	await panel.settle();
+	assert.equal(row(3).querySelector(".badge").textContent, "当前");
+});
+
+test("切换前已发出的请求晚到时不能覆盖手动选择，清除统计仍保留选择", async t => {
+	globalThis.$argument = 'Provider="openai"&OpenAIKey="first|second|third"';
+	const cfg = config("first|second|third");
+	let finish;
+	const calls = stubHttp(t, "post", (_, done, n) => {
+		if (n === 1) finish = done;
+		else respond(done, 200, answer);
+	});
+	const early = callModel(cfg, []);
+	const { keyEditor } = await handleApi("state", "");
+	const result = await handleApi("switch-key", JSON.stringify({ index: 2, revision: keyEditor.revision }));
+	assert.equal(result.keyStats.current, 3);
+	respond(finish, 200, answer);
+	await early;
+	assert.equal((await handleApi("clear-stats", "")).keyStats.current, 3);
+	await callModel(cfg, []);
+	assert.deepEqual(auth(calls), ["Bearer first", "Bearer third"]);
+	assert.equal(openAIKeyStats(cfg.image).current, 3);
+});
+
+test("切换拒绝无效编号和过期列表，保存失败时标记保持原位并允许重试", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "first|second" } });
+	const { revision } = (await handleApi("state", "")).keyEditor;
+	const choose = (index, version = revision) => handleApi("switch-key", JSON.stringify({ index, revision: version }));
+	for (const index of [-1, 2, 0.3, "1", null, undefined]) await assert.rejects(choose(index), /编号/);
+	await assert.rejects(choose(1, "stale"), error => error.status === 409);
+	const write = t.mock.method(globalThis.$persistentStore, "write", () => false);
+	panel.cardButton("OpenAI 密钥", "切换").click();
+	await panel.settle();
+	assert.match(panel.toast().textContent, /无法保存/);
+	assert.equal(panel.row("OpenAI 密钥", "Key 1").querySelector(".badge").textContent, "当前");
+	write.mock.restore();
+	panel.cardButton("OpenAI 密钥", "切换").click();
+	await panel.settle();
+	assert.equal(panel.row("OpenAI 密钥", "Key 2").querySelector(".badge").textContent, "当前");
+});

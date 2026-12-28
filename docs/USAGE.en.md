@@ -133,13 +133,15 @@ Choose ChatGPT in the model settings. Enter one key per field. Use 添加密钥 
 Surge, Loon and Stash provide five separate fields, `OpenAIKey` and `OpenAIKey2` through `OpenAIKey5`. Empty fields are skipped. The web panel supports additional rows and automatically displays older combined lists as separate rows. A list saved in the panel replaces the entire module list, including when you explicitly remove all keys.
 
 - The first call starts with the first key. Later calls start with the last successful key and wrap around on failure. Each distinct nonempty key is tried at most once per round. If all attempts fail, the previous preference stays in place.
-- The preference stores just a list fingerprint and the successful position locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. Relay and custom provider settings are unchanged.
+- The preference stores a list fingerprint, the preferred position and a manual selection counter locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. Relay and custom provider settings are unchanged.
 - Network failures, timeouts, HTTP 401, 402, 403, 408, 429, 5xx and specific 400 or 404 errors for invalid keys, exhausted quota or unavailable models trigger failover. Other request validation errors return immediately.
 - All attempts share one timeout budget. A timed-out request may still run on the server and incur charges alongside the next attempt. Keys sharing a project may also share quota limits.
 
 ### Reading key statistics
 
 The Surge panel and the OpenAI card on the web overview number unique keys from 1 in their configured order. Each key number is paired with the last four characters of the saved key on the panels and in the editor. Keys of four characters or fewer have no visible suffix. The current key is the one tried first on the next call. Key counts follow each key when you reorder the list.
+
+Tap Switch (切换) beside a saved key on the web overview to make it the current key. The choice is saved immediately. Switching leaves the counters and key order intact and makes no model request. The next request starts with your selection. If that key fails, automatic failover continues as usual and remembers the next successful key.
 
 Save your changes, then tap Test beside a key on the OpenAI card in the web overview. The row shows the result and elapsed time. The test sends one short, potentially billable request to the configured OpenAI chat model. It counts toward that key’s statistics and never retries, switches keys or changes the preferred key. A failure shows the HTTP status or a short error. This tests access to the chat model only. It does not check image permissions.
 
