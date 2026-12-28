@@ -263,6 +263,7 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	// 在发布的脚本中验证原生模块输入框和网页的增量保存能配合使用。
 	panel.choose(panel.select("对话模型", "服务商"), "openai");
 	assert.equal(panel.input("对话模型", "Key 2").value, "");
+	assert.equal(panel.row("对话模型", "Key 2").querySelector(".key-tail").textContent, "…retB");
 	assert.doesNotMatch(panel.dump(), /oldSecret/);
 	panel.type(panel.input("对话模型", "Key 2"), "replaceSecret");
 	panel.cardButton("对话模型", "添加密钥").click();
@@ -376,10 +377,10 @@ test("请求脚本（打包后）：首把 OpenAI 密钥失效后用第二把完
 	assert.deepEqual(up.requests.slice(2).map(r => r.headers.authorization), ["Bearer demo-backup"]);
 	assert.doesNotMatch(JSON.stringify([next, logs, [...surge.store]]), /demo-(primary|backup|unused)/);
 	const panel = await runBundle("SiriLLM.panel.js", { surge, logs, argument, trigger: "auto-interval" });
-	assert.match(panel.content, /3 把 · 当前 Key 2/);
-	assert.match(panel.content, /Key 1  请求 1 · 失败 1/);
-	assert.match(panel.content, /Key 2  请求 2 · 失败 0/);
-	assert.match(panel.content, /Key 3  请求 0 · 失败 0/);
+	assert.match(panel.content, /3 把 · 当前 Key 2 …ckup/);
+	assert.match(panel.content, /Key 1 …mary  请求 1 · 失败 1/);
+	assert.match(panel.content, /Key 2 …ckup  请求 2 · 失败 0/);
+	assert.match(panel.content, /Key 3 …used  请求 0 · 失败 0/);
 	assert.doesNotMatch(panel.content, /demo-/);
 	assert.equal(up.requests.length, 3, "读取统计不会测试模型");
 	assert.equal(surge.done.length, 1);

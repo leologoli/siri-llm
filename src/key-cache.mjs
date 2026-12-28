@@ -63,14 +63,17 @@ export function recordKeyAttempt(key, ok) {
 	}
 }
 
-/** 只把从 1 开始的当前编号和各行数字交给面板。 */
+/** 仅从当前配置生成显示用尾号，过短时不能把整把密钥显示出来。 */
+export const keyTail = key => key.length > 4 ? `…${key.slice(-4)}` : "";
+
+/** 面板只收到当前编号、尾号和统计数字，尾号不参与密钥匹配。 */
 export function openAIKeyStats(cfg) {
 	const source = cfg.provider === "openai" ? cfg : cfg.image;
 	if (source?.provider !== "openai" || !source.key) return null;
 	const keys = source.keys ?? [source.key];
 	try {
 		const data = readCounts();
-		return { current: source.keys ? keyPreference(keys).start + 1 : 1, items: keys.map(key => countsFor(data, keyId(key))) };
+		return { current: source.keys ? keyPreference(keys).start + 1 : 1, items: keys.map(key => ({ ...countsFor(data, keyId(key)), tail: keyTail(key) })) };
 	} catch {
 		return null;
 	}

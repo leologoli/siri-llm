@@ -108,3 +108,23 @@ test("每行拒绝合并输入、重复密钥和过期引用，错误不会覆�
 	assert.match(panel.toast().textContent, /已更新/);
 	assert.equal(readSettings().OpenAIKey, "otherKey");
 });
+
+test("概览和编辑行只显示已保存的后四位，删行后仍对应原密钥，替换保存后更新", async () => {
+	const args = { Provider: "openai", OpenAIKey: "sk-private-first-A3b9|sk-private-second-0007|ZT!x" };
+	const panel = await openPanel({ args });
+	const suffix = (section, key) => panel.row(section, key).querySelector(".key-tail")?.textContent;
+	assert.equal(suffix("OpenAI 密钥", "Key 1"), "…A3b9");
+	assert.equal(suffix("OpenAI 密钥", "Key 2"), "…0007");
+	assert.equal(suffix("OpenAI 密钥", "Key 3"), undefined);
+	assert.doesNotMatch(JSON.stringify(buildView()), /sk-private|ZT!x/);
+	assert.equal(suffix(chat, "Key 1"), "…A3b9");
+	assert.equal(suffix(chat, "Key 2"), "…0007");
+	remove(panel, "Key 1");
+	assert.equal(suffix(chat, "Key 1"), "…0007");
+	assert.equal(suffix(chat, "Key 2"), undefined);
+	panel.type(panel.input(chat, "Key 1"), "sk-private-third-W1x0");
+	await save(panel);
+	assert.equal(suffix(chat, "Key 1"), "…W1x0");
+	assert.equal(suffix("OpenAI 密钥", "Key 1"), "…W1x0");
+	assert.doesNotMatch(panel.dump(), /sk-private|ZT!x|0007|A3b9/);
+});

@@ -78,8 +78,9 @@ export function renderPanel(cfg, state, balance) {
 	if (cfg.ok) {
 		if (!usage || cfg.provider !== "openai") rows.push(row("密钥", cfg.keys ? `${cfg.keys.length} 把` : cfg.key ? maskKey(cfg.key) : "未填（自己搭的中转可以不填）"));
 		if (usage) {
-			rows.push(row(cfg.provider === "openai" ? "密钥" : "绘图密钥", `${usage.items.length} 把 · 当前 Key ${usage.current}`));
-			usage.items.forEach(({ requests, failures }, i) => rows.push(row(`Key ${i + 1}`, `请求 ${requests} · 失败 ${failures}`)));
+			const keyLabel = index => [`Key ${index + 1}`, usage.items[index].tail].filter(Boolean).join(" ");
+			rows.push(row(cfg.provider === "openai" ? "密钥" : "绘图密钥", `${usage.items.length} 把 · 当前 ${keyLabel(usage.current - 1)}`));
+			usage.items.forEach(({ requests, failures }, i) => rows.push(row(keyLabel(i), `请求 ${requests} · 失败 ${failures}`)));
 		}
 		if (balance) rows.push(row("余额", balance));
 		rows.push(row("绘图", imageLine(cfg.image)));

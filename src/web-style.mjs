@@ -99,7 +99,8 @@ button.row{border:0;background:none;text-align:left}
 .value.bad,.value .bad{color:var(--bad)}
 .row input[type=text],.row input[type=password],.search{display:block;flex:1;width:100%;min-width:0;height:44px;padding:0 2px;border:0;border-radius:0;outline:0;background:transparent;color:var(--text);font-size:16px;-webkit-appearance:none;appearance:none}
 .row input[type=text],.row input[type=password]{margin:-6px 0}
-.key-row>.label{flex-basis:3.4em;font-variant-numeric:tabular-nums}
+.key-id{display:flex;flex:none;flex-direction:column;min-width:3.4em;line-height:1.35;font-variant-numeric:tabular-nums}
+.key-tail{color:var(--muted);font:12px/1.4 ui-monospace,monospace;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
 .key-row .remove-key{color:var(--bad)}
 .search{margin:0 0 12px;padding:0 12px;border:.5px solid var(--line-strong);border-radius:9px;background:var(--field)}
 input.secret{-webkit-text-security:disc}

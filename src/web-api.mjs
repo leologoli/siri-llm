@@ -9,7 +9,7 @@ import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, pa
 import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
 import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
-import { clearKeyStats, fingerprint, openAIKeyStats } from "./key-cache.mjs";
+import { clearKeyStats, fingerprint, keyTail, openAIKeyStats } from "./key-cache.mjs";
 import { failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
@@ -95,8 +95,8 @@ export function buildView() {
 			const raw = args[name] ?? "";
 			const keys = name === "OpenAIKey" ? openAIKeys(raw) : [raw.replace(/^Bearer\s+/i, "")];
 			const key = keys[0];
-			// 只给前端「有没有填」和遮住的样子；太短的密钥连遮住的样子也不给
-			secrets[name] = key ? { hint: keys.length > 1 ? `${keys.length} 把` : key.length > 12 ? maskKey(key) : "" } : null;
+			const hint = name === "OpenAIKey" ? keyTail(key ?? "") : key?.length > 12 ? maskKey(key) : "";
+			secrets[name] = key ? { hint: keys.length > 1 ? `${keys.length} 把` : hint } : null;
 		} else {
 			values[name] = args[name] ?? value;
 		}
@@ -166,8 +166,8 @@ export function buildView() {
 	};
 }
 
-// 页面只收到数量和版本号。保留的行用原下标引用，替换和新增的行才提交密钥。
-const keyEditor = keys => ({ count: keys.length, revision: fingerprint(keys.join("|")) });
+// 页面只收到数量、尾号和版本号。保留的行用原下标引用，替换和新增的行才提交密钥。
+const keyEditor = keys => ({ count: keys.length, tails: keys.map(keyTail), revision: fingerprint(keys.join("|")) });
 
 function panelValues(input, args) {
 	const change = input?.OpenAIKey;

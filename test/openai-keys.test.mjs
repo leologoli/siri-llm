@@ -32,7 +32,7 @@ test("OpenAI 密钥按顺序去重，忽略空项和 Bearer，单密钥和中转
 	assert.equal(relay.keys, undefined);
 });
 
-test("面板逐把校验、整体保存和清除，两种面板都只展示密钥数量", async () => {
+test("面板逐把校验、整体保存和清除，两种面板展示数量和尾号", async () => {
 	globalThis.$argument = 'Provider="openai"';
 	const save = OpenAIKey => handleApi("save", JSON.stringify({ set: { OpenAIKey } }));
 	const first = "a".repeat(250);
@@ -40,7 +40,8 @@ test("面板逐把校验、整体保存和清除，两种面板都只展示密�
 	const view = await save("Bearer " + first + " | " + second + "|" + first);
 	assert.equal(readSettings().OpenAIKey, first + "|" + second);
 	assert.deepEqual(view.secrets.OpenAIKey, { hint: "2 把" });
-	assert.doesNotMatch(JSON.stringify(view), /aaaa|bbbb/);
+	assert.deepEqual(view.keyEditor.tails, ["…aaaa", "…bbbb"]);
+	assert.doesNotMatch(JSON.stringify(view), /aaaaa|bbbbb/);
 	assert.match(renderPanel(config(readSettings().OpenAIKey), {}).content, /密钥  2 把/);
 	await assert.rejects(save("first|bad key"), /空格/);
 	await assert.rejects(save(first + "|" + second.repeat(2)), /400/);
@@ -95,7 +96,7 @@ test("列模型和绘图也能自动切换，每次只发送当前密钥", async
 	assert.deepEqual(auth(post), ["Bearer second", "Bearer first"]);
 	await listModels(cfg);
 	assert.equal(auth(get).at(-1), "Bearer first");
-	assert.deepEqual(openAIKeyStats(cfg).items, [{ requests: 3, failures: 1 }, { requests: 2, failures: 1 }]);
+	assert.deepEqual(openAIKeyStats(cfg).items, [{ requests: 3, failures: 1, tail: "…irst" }, { requests: 2, failures: 1, tail: "…cond" }]);
 });
 
 test("从上次成功的密钥开始，故障时循环一轮，全失败不覆盖上次成功位置", async t => {
@@ -144,7 +145,7 @@ test("HTTP 200 中的错误和空回答不替换原本成功的密钥", async t 
 	assert.equal((await callModel(cfg, [])).text, "");
 	await callModel(cfg, []);
 	assert.deepEqual(auth(seen), ["Bearer aa", "Bearer bb", "Bearer bb", "Bearer cc", "Bearer bb", "Bearer cc", "Bearer bb"]);
-	assert.deepEqual(openAIKeyStats(cfg).items, [{ requests: 1, failures: 1 }, { requests: 4, failures: 2 }, { requests: 2, failures: 2 }]);
+	assert.deepEqual(openAIKeyStats(cfg).items, [{ requests: 1, failures: 1, tail: "" }, { requests: 4, failures: 2, tail: "" }, { requests: 2, failures: 2, tail: "" }]);
 });
 
 test("读取或保存密钥位置失败时，请求仍能成功", async t => {
@@ -165,9 +166,9 @@ test("统计跟随密钥，重排后仍能区分，未尝试的密钥保持零�
 	});
 	await callModel(cfg, []);
 	await assert.rejects(callModel(cfg, []), /400/);
-	assert.deepEqual(openAIKeyStats(cfg), { current: 2, items: [{ requests: 1, failures: 1 }, { requests: 2, failures: 1 }, { requests: 0, failures: 0 }] });
+	assert.deepEqual(openAIKeyStats(cfg), { current: 2, items: [{ requests: 1, failures: 1, tail: "…irst" }, { requests: 2, failures: 1, tail: "…cond" }, { requests: 0, failures: 0, tail: "…hird" }] });
 	const changed = config("second|new|first");
-	assert.deepEqual(openAIKeyStats(changed), { current: 1, items: [{ requests: 2, failures: 1 }, { requests: 0, failures: 0 }, { requests: 1, failures: 1 }] });
+	assert.deepEqual(openAIKeyStats(changed), { current: 1, items: [{ requests: 2, failures: 1, tail: "…cond" }, { requests: 0, failures: 0, tail: "" }, { requests: 1, failures: 1, tail: "…irst" }] });
 	assert.doesNotMatch(JSON.stringify([...surge.store]), /first|second|third/);
 	assert.equal(openAIKeyStats(resolveConfig({ GrokKey: "first" })), null);
 	assert.deepEqual(openAIKeyStats(resolveConfig({ GrokKey: "g", ImageProvider: "openai", OpenAIKey: "first|second|third" })), openAIKeyStats(cfg));
@@ -177,7 +178,7 @@ test("单把 OpenAI 密钥遇到断连自动重试时两次都统计", async t =
 	const cfg = config("singleKey");
 	stubHttp(t, "post", (_, done, n) => n === 1 ? done("connection reset") : respond(done, 200, answer));
 	await callModel(cfg, []);
-	assert.deepEqual(openAIKeyStats(cfg), { current: 1, items: [{ requests: 2, failures: 1 }] });
+	assert.deepEqual(openAIKeyStats(cfg), { current: 1, items: [{ requests: 2, failures: 1, tail: "…eKey" }] });
 });
 
 test("网页概览标出当前密钥，测试后自动更新，刷新不发请求，清零保留当前编号", async t => {
@@ -206,4 +207,17 @@ test("网页概览标出当前密钥，测试后自动更新，刷新不发请�
 	assert.equal(current("Key 2"), "当前");
 	for (const key of ["Key 1", "Key 2", "Key 3"]) assert.equal(panel.value(title, key), "请求 0 · 失败 0");
 	assert.equal(calls.length, 2);
+});
+
+test("同尾号的两把密钥按编号分别统计，切换后当前编号和尾号一致", async t => {
+	const cfg = config("sk-private-alpha-9Zx8|sk-private-beta-9Zx8|ZT!x");
+	stubHttp(t, "post", (_, done, n) => respond(done, n === 1 ? 401 : 200, answer));
+	await callModel(cfg, []);
+	const { content } = renderPanel(cfg, {});
+	assert.match(content, /当前 Key 2 …9Zx8/);
+	assert.match(content, /Key 1 …9Zx8  请求 1 · 失败 1/);
+	assert.match(content, /Key 2 …9Zx8  请求 1 · 失败 0/);
+	assert.match(content, /Key 3  请求 0 · 失败 0/);
+	assert.doesNotMatch(content, /sk-private|ZT!x/);
+	assert.doesNotMatch(JSON.stringify([...surge.store]), /9Zx8|ZT!x/);
 });

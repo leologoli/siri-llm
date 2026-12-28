@@ -287,10 +287,13 @@ export function client(boot) {
 				)
 			: null;
 
+	// 编号和尾号分开排版，窄屏也能把「当前」标记和请求统计放在同一行。
+	const keyLabel = (title, tail, onclick) => h("span", { class: "key-id", onclick }, label(title), tail ? h("span", { class: "key-tail" }, tail) : null);
+
 	/** OpenAI 已保存的值留在脚本内。空白保留原行，只有明确删除才移除。 */
 	const keyRows = (item, cardId) => {
 		if (item.id !== "openai") return [secretRow("密钥", item), clearKeyRow(item, cardId)];
-		const { count, revision } = view.keyEditor;
+		const { count, revision, tails } = view.keyEditor;
 		ui.keyRows ??= Array.from({ length: count }, (_, savedIndex) => ({ savedIndex, value: "" }));
 		const entries = ui.keyRows;
 		if (!entries.length) entries.push({ value: "" });
@@ -303,8 +306,9 @@ export function client(boot) {
 		const rows = entries.map((entry, index) => {
 			const title = "Key " + (index + 1);
 			const stored = entry.savedIndex !== undefined;
+			const tail = stored ? tails[entry.savedIndex] : "";
 			const input = h("input", {
-				type: "password", class: "secret", "aria-label": title, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
+				type: "password", class: "secret", "aria-label": [title, tail].filter(Boolean).join(" "), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
 				value: entry.value, placeholder: stored ? "已保存，留空保留" : "粘贴一把密钥",
 				oninput: () => {
 					entry.value = input.value;
@@ -317,7 +321,7 @@ export function client(boot) {
 				renderOne(cardId);
 			};
 			return h("div", { class: "row key-row" },
-				h("span", { class: "label", onclick: () => input.focus() }, title), input,
+				keyLabel(title, tail, () => input.focus()), input,
 				stored || entries.length > 1 ? h("button", { type: "button", class: "link remove-key", "aria-label": "删除 " + title, onclick: remove }, "删除") : null,
 			);
 		});
@@ -447,8 +451,8 @@ export function client(boot) {
 		if (!usage) return null;
 		return card(
 			{ title: "OpenAI 密钥", hint: "按实际请求统计，含重试和测试。", action: linkButton("刷新", reloadStatus) },
-			list(usage.items.map(({ requests, failures }, i) => row(
-				label("Key " + (i + 1)),
+			list(usage.items.map(({ requests, failures, tail }, i) => row(
+				keyLabel("Key " + (i + 1), tail),
 				i + 1 === usage.current ? badge("当前", "accent") : null,
 				h("span", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
 			))),
