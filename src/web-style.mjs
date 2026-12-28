@@ -129,6 +129,7 @@ textarea[readonly]{color:var(--muted)}
 .row.actions .btn{flex:1 1 124px}
 .link{position:relative;flex:none;padding:6px 2px 6px 8px;border:0;background:none;color:var(--link);font-size:14px;font-weight:500}
 .link:active{opacity:.55}
+.link:disabled{opacity:.45;cursor:default}
 
 .badge{display:inline-flex;flex:none;align-items:center;height:21px;padding:0 7px;border:0;border-radius:5.5px;background:var(--thin);color:var(--muted);font-size:11.5px;font-weight:500;white-space:nowrap}
 .badge.good{background:var(--good-bg);color:var(--good)}

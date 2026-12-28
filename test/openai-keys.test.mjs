@@ -304,3 +304,77 @@ test("多行可以同时测试，后点的先完成也不会串行或覆盖结�
 	await panel.settle();
 	assert.doesNotMatch(panel.section(title).textContent, /HTTP 429|成功 ·/);
 });
+
+test("全部测试按顺序逐把请求，失败后继续，进度、计数和优先位置互不干扰", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "firstSecret1234|secondSecret1234|thirdSecret|firstSecret1234" } });
+	const title = "OpenAI 密钥";
+	const row = i => panel.row(title, "Key " + i);
+	const pending = [];
+	const calls = stubHttp(t, "post", (_, done, n) => {
+		if (n <= 2) return respond(done, n === 1 ? 401 : 200, answer);
+		pending.push(done);
+	});
+	panel.button("测试连接").click();
+	await panel.settle();
+	assert.equal(row(2).querySelector(".badge").textContent, "当前");
+	const all = panel.cardButton(title, "全部测试");
+	all.click();
+	all.click();
+	assert.equal(row(3).querySelector("button").disabled, true);
+	assert.match(panel.section(title).textContent, /已测 0\/3/);
+	assert.equal(pending.length, 1);
+	respond(pending.shift(), 200, answer);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.match(panel.section(title).textContent, /已测 1\/3 · 成功 1 · 失败 0/);
+	assert.equal(pending.length, 1);
+	respond(pending.shift(), 503);
+	await new Promise(resolve => setImmediate(resolve));
+	assert.match(panel.section(title).textContent, /已测 2\/3 · 成功 1 · 失败 1/);
+	assert.equal(pending.length, 1);
+	respond(pending.shift(), 200, answer);
+	await panel.settle();
+	assert.deepEqual(auth(calls.slice(2)), ["Bearer firstSecret1234", "Bearer secondSecret1234", "Bearer thirdSecret"]);
+	assert.match(panel.section(title).textContent, /已测 3\/3 · 成功 2 · 失败 1/);
+	assert.match(row(2).textContent, /HTTP 503/);
+	assert.equal(row(2).querySelector(".badge").textContent, "当前");
+	assert.equal(panel.value(title, "Key 1"), "请求 2 · 失败 1");
+	assert.equal(panel.value(title, "Key 2"), "请求 2 · 失败 1");
+	assert.equal(panel.value(title, "Key 3"), "请求 1 · 失败 0");
+	assert.doesNotMatch(panel.dump() + JSON.stringify(panel.calls), /firstSecret|secondSecret|thirdSecret/);
+});
+
+test("停止只等正在执行的一把，保留结果，可再单独或整批测试", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "first|second|third" } });
+	const title = "OpenAI 密钥";
+	const calls = stubHttp(t, "post", (_, done) => respond(done, 200, answer));
+	panel.cardButton(title, "全部测试").click();
+	panel.cardButton(title, "停止").click();
+	assert.equal(panel.cardButton(title, "停止中").disabled, true);
+	await panel.settle();
+	assert.deepEqual(auth(calls), ["Bearer first"]);
+	assert.match(panel.section(title).textContent, /已停止 1\/3 · 成功 1 · 失败 0/);
+	assert.match(panel.row(title, "Key 1").textContent, /成功 ·/);
+	assert.equal(panel.value(title, "Key 2"), "请求 0 · 失败 0");
+	panel.row(title, "Key 2").querySelector("button").click();
+	assert.equal(panel.cardButton(title, "全部测试").disabled, true);
+	await panel.settle();
+	panel.cardButton(title, "全部测试").click();
+	await panel.settle();
+	assert.deepEqual(auth(calls), ["Bearer first", "Bearer second", "Bearer first", "Bearer second", "Bearer third"]);
+	assert.match(panel.section(title).textContent, /已测 3\/3 · 成功 3 · 失败 0/);
+});
+
+test("全部测试遇到密钥顺序变化时中止，避免按旧编号测试新的密钥", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "first|second|third" } });
+	const title = "OpenAI 密钥";
+	let finish;
+	const calls = stubHttp(t, "post", (_, done) => { finish = done; });
+	panel.cardButton(title, "全部测试").click();
+	await handleApi("save", JSON.stringify({ set: { OpenAIKey: "third|first|second" } }));
+	respond(finish, 200, answer);
+	await panel.settle();
+	assert.deepEqual(auth(calls), ["Bearer first"]);
+	assert.match(panel.section(title).textContent, /已停止 1\/3/);
+	assert.match(panel.row(title, "Key 2").textContent, /密钥列表已更新/);
+	assert.equal(panel.calls.filter(call => call.action === "test-key").length, 2);
+});

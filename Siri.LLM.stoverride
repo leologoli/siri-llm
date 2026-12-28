@@ -5,7 +5,7 @@ homepage: 'https://github.com/SirilLM/siri-llm'
 icon: 'https://raw.githubusercontent.com/SirilLM/siri-llm/main/icons/siri-llm.png'
 category: 'AI'
 date: '2026-12-28'
-version: '1.7.6'
+version: '1.7.7'
 arguments-version: 1
 arguments:
   Provider:

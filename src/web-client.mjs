@@ -28,25 +28,18 @@ export function client(boot) {
 		Stash: { name: "覆写参数", reset: "改用 Stash 覆写参数里填的值" },
 	}[tool] || { name: "默认值", reset: "恢复成默认值" };
 
-	/** 服务端的最新数据（设置、服务商清单、接管项、统计、请求记录、运行状态） */
+	/** 已保存的设置和运行状态 */
 	let view = null;
 	/** 未保存的设置。OpenAI 密钥使用行列表，其他项为文字。 */
 	let draft = {};
 	let saving = false;
 	let toastTimer = 0;
-	/** 只属于界面的临时状态 */
-	const ui = { page: "overview", keyRows: null, keyTests: [], open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
+	const ui = { page: "overview", keyRows: null, open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
-	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
+	/** 交互状态直接写入 DOM 属性。 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
 
-	/**
-	 * 生成一个元素。子元素里的字符串一律变成文本节点（不会被当成网页代码）。
-	 * @param {string} tag 标签名
-	 * @param {object} [props] class、on 开头的事件、value / disabled / selected，其余都按网页标签属性设置；值为 null / false 的忽略
-	 * @param {...unknown} kids 子元素或文字，可以嵌套数组
-	 * @returns {HTMLElement} 元素
-	 */
+	/** 子元素中的字符串只生成文本节点。 */
 	const h = (tag, props, ...kids) => {
 		const node = document.createElement(tag);
 		for (const [name, value] of Object.entries(props || {})) {
@@ -60,7 +53,7 @@ export function client(boot) {
 		return node;
 	};
 
-	/** 生成一个 SVG 元素（图标、进度条）。页面的内容安全策略不让写 style 属性，所以样式都靠 class 和 SVG 自己的属性 */
+	/** CSP 禁用内联样式，SVG 使用 class 和属性。 */
 	const svg = (tag, attrs, ...kids) => {
 		const node = document.createElementNS(SVG_NS, tag);
 		for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
@@ -91,20 +84,13 @@ export function client(boot) {
 		bolt: [["polygon", { points: "13 2 3 14 12 14 11 22 21 10 12 10 13 2" }]],
 	};
 
-	/** 画一个图标。size 是边长（像素） */
 	const icon = (name, size) =>
 		svg("svg", { viewBox: "0 0 24 24", width: size || 20, height: size || 20, fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ic" }, ...ICONS[name].map(([tag, attrs]) => svg(tag, attrs)));
 
-	/** 细长的进度条：宽度写成百分比，放在 SVG 的属性里 */
 	const meter = (percent, tone) =>
 		svg("svg", { width: "100%", height: 4, class: "meter", role: "img", "aria-label": "成功率 " + percent + "%" }, svg("rect", { class: "track", width: "100%", height: 4, rx: 2 }), svg("rect", { class: "fill " + tone, width: percent + "%", height: 4, rx: 2 }));
 
-	/**
-	 * 调用 Surge 里的接口。永远不会抛出：失败时返回 { ok: false, error }。
-	 * @param {string} action 操作名
-	 * @param {object} [body] 提交的内容
-	 * @returns {Promise<object>} 接口返回的内容
-	 */
+	/** 失败时返回 { ok: false, error }。 */
 	const api = async (action, body) => {
 		try {
 			const response = await fetch("api/" + action, {
@@ -149,18 +135,12 @@ export function client(boot) {
 	const keyName = item => item.arg + "Key";
 	const modelName = item => item.arg + "Model";
 	const imageModel = item => val("ImageModel").trim() || item.image.model || "";
-	/** 密钥可以不填：自己搭的中转、自定义服务商 */
 	const keyOptional = item => item.relay || item.custom;
 	const seconds = ms => (ms / 1000).toFixed(1) + " 秒";
-	/** 这一项接管现在是不是打开（含还没保存的修改） */
 	const featureOn = item => val(item.arg) !== "0";
 	const featureName = id => view.features.find(item => item.id === id)?.name || id;
 
-	/**
-	 * 记下一项修改。改回原来的值就不再算修改；密钥项留空表示不动。
-	 * @param {string} name 设置项名称
-	 * @param {string} value 现在填的文字
-	 */
+	/** 值改回原样时撤销修改，密钥留空表示不变。 */
 	const edit = (name, value) => {
 		if (isSecret(name) ? value === "" : value === saved(name)) delete draft[name];
 		else draft[name] = value;
@@ -212,22 +192,18 @@ export function client(boot) {
 		const key = resolveModelKey(item, config);
 		return h("span", { class: "chip", "data-model": key }, icon("model_" + key, 33));
 	};
-	const linkButton = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
+	const linkButton = (text, onclick, disabled) => h("button", { type: "button", class: "link", onclick, disabled }, text);
 
-	/** 按钮。primary 是主要操作（实心），danger 是危险操作（红色），small 是小号；加载转圈时附加 iconic 类让文字保持正中不跳动 */
+	/** 加载时用 iconic 保持文字居中。 */
 	const button = ({ text, onclick, primary, danger, small, disabled, busy }) =>
 		h("button", { type: "button", class: "btn" + (primary ? " primary" : "") + (danger ? " danger" : "") + (small ? " small" : "") + (busy ? " iconic" : ""), disabled: Boolean(disabled || busy), onclick }, busy ? h("span", { class: "spin" }) : null, text);
 
-	/** 一行按钮 */
 	const actionRow = (...buttons) => h("div", { class: "row actions" }, ...buttons);
 
-	/** 卡片：标题 + 说明 + 右上角的操作；后面是任意内容 */
 	const card = ({ title, hint, action }, ...body) => h("section", { class: "card" }, title ? h("div", { class: "card-head" }, grow(h("h2", {}, title), hint ? h("p", { class: "hint" }, hint) : null), action || null) : null, ...body);
 
-	/** 卡片 + 一组行 + 底部说明 */
 	const group = (title, rows, footer, hint) => card({ title, hint }, list(rows), footer ? foot(footer) : null);
 
-	/** 一行输入框：左边是名称，右边填内容 */
 	const textRow = ({ title, name, placeholder, numeric, after, onedit }) => {
 		const input = h("input", {
 			type: "text",
@@ -247,7 +223,7 @@ export function client(boot) {
 		return row(h("span", { class: "label", onclick: () => input.focus() }, title), input, after);
 	};
 
-	/** 密钥输入框：已保存的密钥只显示遮住的样子，留空表示不改；输入的内容在界面上用圆点遮住 */
+	/** 密钥只显示掩码，留空不改。 */
 	const secretRow = (title, item) => {
 		const name = keyName(item);
 		const info = view.secrets[name];
@@ -270,7 +246,7 @@ export function client(boot) {
 		return row(h("span", { class: "label", onclick: () => input.focus() }, title), input);
 	};
 
-	/** 「清除密钥」按钮：只在这把密钥已经保存、而且这次还没动它的时候出现 */
+	/** 仅已保存且未改动的密钥可清除。 */
 	const clearKeyRow = (item, cardId) =>
 		view.secrets[keyName(item)] && !Object.hasOwn(draft, keyName(item))
 			? actionRow(
@@ -333,7 +309,6 @@ export function client(boot) {
 		return rows;
 	};
 
-	/** 下拉选择：点一下弹出系统自带的选择器 */
 	const selectRow = ({ title, name, options, fallback, after, intercept }) => {
 		const original = val(name) || fallback || "";
 		const choices = options.some(option => option.value === original) ? options : [...options, { value: original, label: original }];
@@ -356,7 +331,6 @@ export function client(boot) {
 		return h("div", { class: "row chevron" }, label(title), h("span", { class: "value" }, choices.find(option => option.value === original).label), select);
 	};
 
-	/** 分段选择（两三个选项） */
 	const segmented = (options, current, onpick) =>
 		h(
 			"div",
@@ -364,19 +338,16 @@ export function client(boot) {
 			options.map(option => h("button", { type: "button", "aria-pressed": option.value === current ? "true" : "false", onclick: () => onpick(option.value) }, option.label)),
 		);
 
-	/** 整行宽的多行输入框 */
 	const areaRow = ({ title, hint, value, placeholder, readonly, rows, oninput }) =>
 		h("div", { class: "row block" }, title ? h("p", { class: "sublabel" }, title) : null, h("textarea", { value, placeholder, rows, readonly: readonly ? true : null, spellcheck: "false", autocapitalize: "off", autocorrect: "off", "aria-label": title || null, oninput }), hint ? h("p", { class: "hint" }, hint) : null);
 
-	/** 测试结果：第一行是状态，下面是内容 */
 	const resultRow = ({ ok, meta, body, image }) =>
 		h("div", { class: "row block result " + (ok ? "good" : "bad") }, h("div", { class: "meta" }, meta), body ? h("div", { class: "reply" }, body) : null, image ? h("img", { src: image, alt: "测试画出的图片" }) : null);
 
-	/** 开关：点一下在打开和关闭之间切换 */
 	const switchControl = (on, name, onchange) =>
 		h("button", { type: "button", class: "switch", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": name, onclick: () => onchange(!on) }, h("span", { class: "knob" }));
 
-	/** 自定义的确认框：比浏览器自带的 confirm 好看，也不会写着「某某网站显示」。返回 Promise<boolean> */
+	/** 确认后返回 true。 */
 	const ask = (title, message, options) =>
 		new Promise(resolve => {
 			const { confirm, danger } = { confirm: "确定", danger: false, ...options };
@@ -399,7 +370,6 @@ export function client(boot) {
 
 	// ---------- 概览页 ----------
 
-	/** 一类请求在界面上用的图标 */
 	const FEATURE_ICON = { chat: "message", compose: "pen", vision: "eye", account: "user" };
 
 	/** 测试结果（概览和模型页共用） */
@@ -446,14 +416,27 @@ export function client(boot) {
 		);
 	};
 
-	async function testKey(index) {
-		const tests = ui.keyTests;
-		if (tests[index]?.busy) return;
-		tests[index] = { busy: true };
-		renderOne("keyStats");
-		const result = await api("test-key", { index, revision: view.keyEditor.revision });
-		if (!view || tests !== ui.keyTests) return;
-		tests[index] = result;
+	let keyTests = { rows: [] };
+
+	// 批量测试逐行执行。保存或重置后，旧队列自动失效。
+	async function testKeys(index) {
+		const all = index === undefined;
+		if (keyTests.running || (all ? keyTests.rows.some(r => r?.busy) : keyTests.rows[index]?.busy)) return;
+		if (all) keyTests = { rows: [], running: true, done: 0, passed: 0 };
+		const tests = keyTests;
+		if (!all) tests.done = null;
+		for (const i of all ? view.keyStats.items.keys() : [index]) {
+			tests.rows[i] = { busy: true };
+			renderOne("keyStats");
+			const result = await api("test-key", { index: i, revision: view.keyEditor.revision });
+			if (!view || tests !== keyTests) return;
+			tests.rows[i] = result;
+			if (!all || result.ms == null) break;
+			tests.done++;
+			if (result.ok) tests.passed++;
+			if (tests.stop) break;
+		}
+		tests.running = false;
 		renderOne("keyStats");
 		reloadStatus();
 	}
@@ -461,10 +444,17 @@ export function client(boot) {
 	const keyStatsCard = () => {
 		const usage = view.keyStats;
 		if (!usage) return null;
+		const { rows, running, done, passed, stop } = keyTests;
+		const action = running
+			? linkButton(stop ? "停止中" : "停止", () => { keyTests.stop = true; renderOne("keyStats"); }, stop)
+			: linkButton("全部测试", () => testKeys(), rows.some(r => r?.busy));
 		return card(
-			{ title: "OpenAI 密钥", hint: "仅用所选密钥测试 " + (saved("OpenAIModel") || "默认对话模型") + "，计入统计，可能收费。", action: linkButton("刷新", reloadStatus) },
+			{ title: "OpenAI 密钥", hint: "每把密钥测试一次 " + (saved("OpenAIModel") || "默认对话模型") + "，计入统计，可能收费。", action: [action, linkButton("刷新", reloadStatus)] },
+			done == null ? null : h("div", { class: "row", role: "status" },
+				(!running && done < usage.items.length ? "已停止 " : "已测 ") + done + "/" + usage.items.length + SEP + "成功 " + passed + SEP + "失败 " + (done - passed),
+			),
 			list(usage.items.map(({ requests, failures, tail }, i) => {
-				const r = ui.keyTests[i];
+				const r = rows[i];
 				const title = "Key " + (i + 1);
 				return row(
 					keyLabel(title, tail),
@@ -473,7 +463,7 @@ export function client(boot) {
 						h("div", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
 						r && !r.busy ? h("div", { class: "value " + (r.ok ? "good" : "bad"), "aria-live": "polite" }, r.ok ? "成功" : "失败 " + r.error, r.ms == null ? "" : SEP + seconds(r.ms)) : null,
 					),
-					h("button", { type: "button", class: "link", "aria-label": "测试 " + title, disabled: r?.busy, onclick: () => testKey(i) }, r?.busy ? "测试中" : "测试"),
+					h("button", { type: "button", class: "link", "aria-label": "测试 " + title, disabled: running || r?.busy, onclick: () => testKeys(i) }, r?.busy ? "测试中" : "测试"),
 				);
 			})),
 		);
@@ -1149,7 +1139,7 @@ export function client(boot) {
 			return toast(result.error, "bad");
 		}
 		view = result;
-		ui.keyTests = [];
+		keyTests = { rows: [] };
 		draft = {};
 		ui.keyRows = null;
 		ui.promptMode = {};
@@ -1180,9 +1170,9 @@ export function client(boot) {
 	let refreshId = 0;
 	async function reloadStatus() {
 		const id = ++refreshId;
-		const tests = ui.keyTests;
+		const tests = keyTests;
 		const result = await api("state");
-		if (result.ok && view && id === refreshId && tests === ui.keyTests) applyRuntime(result);
+		if (result.ok && view && id === refreshId && tests === keyTests) applyRuntime(result);
 	}
 
 	async function refreshBalance() {
@@ -1230,7 +1220,7 @@ export function client(boot) {
 		const result = await api("clear-stats");
 		if (!result.ok) return toast(result.error, "bad");
 		ui.testResult = null;
-		ui.keyTests = [];
+		keyTests = { rows: [] };
 		applyRuntime(result);
 		toast("已清除");
 	}
@@ -1240,7 +1230,7 @@ export function client(boot) {
 		const result = await api("reset");
 		if (!result.ok) return toast(result.error, "bad");
 		view = result;
-		ui.keyTests = [];
+		keyTests = { rows: [] };
 		draft = {};
 		ui.keyRows = null;
 		ui.promptMode = {};

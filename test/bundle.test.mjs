@@ -280,6 +280,11 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	assert.equal(up.requests.at(-1).headers.authorization, "Bearer addedSecret");
 	assert.match(panel.row("OpenAI 密钥", "Key 3").textContent, /请求 1 · 失败 0成功/);
 	assert.equal(panel.row("OpenAI 密钥", "Key 1").querySelector(".badge").textContent, "当前");
+	panel.cardButton("OpenAI 密钥", "全部测试").click();
+	await panel.settle();
+	assert.deepEqual(up.requests.slice(-3).map(r => r.headers.authorization), ["Bearer oldSecretA", "Bearer replaceSecret", "Bearer addedSecret"]);
+	assert.match(panel.section("OpenAI 密钥").textContent, /已测 3\/3 · 成功 3 · 失败 0/);
+	assert.equal(panel.value("OpenAI 密钥", "Key 3"), "请求 2 · 失败 0");
 	assert.doesNotMatch(panel.dump(), /oldSecret|replaceSecret|addedSecret/);
 });
 

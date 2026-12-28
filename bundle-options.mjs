@@ -33,7 +33,7 @@ export const bundleOptions = {
 		name: "panel-defaults",
 		setup(build) {
 			build.onLoad({ filter: /[\\/]src[\\/]arguments\.mjs$/ }, () => ({
-				contents: `export const ARGUMENTS = ${JSON.stringify(ARGUMENTS.map(({ name, value }) => ({ name, value })))};`,
+				contents: `export const ARGUMENTS = ${JSON.stringify(ARGUMENTS.map(({ name, value }) => [name, value]))}.map(([name, value]) => ({ name, value }));`,
 			}));
 		},
 	}],

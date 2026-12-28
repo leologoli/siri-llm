@@ -143,6 +143,8 @@ The Surge panel and the OpenAI card on the web overview number unique keys from 
 
 Save your changes, then tap Test beside a key on the OpenAI card in the web overview. The row shows the result and elapsed time. The test sends one short, potentially billable request to the configured OpenAI chat model. It counts toward that key’s statistics and never retries, switches keys or changes the preferred key. A failure shows the HTTP status or a short error. This tests access to the chat model only. It does not check image permissions.
 
+Tap Test All at the top of the card to check every saved key in order, one request per key. The card shows progress and success and failure counts. A failed key does not interrupt the remaining tests. Tap Stop to let the current request finish and skip the remaining keys. Completed results stay visible. Counters refresh when the batch ends.
+
 Each completed OpenAI request counts separately, including retries, connection tests, model lists and image calls. Failures are part of the request count and include network errors, HTTP errors, malformed and empty responses. If Key 1 fails and Key 2 succeeds, both get one request and only Key 1 gets a failure. Refresh on the web card reads local data. The Surge refresh button still runs a connection test.
 
 Counts start locally with version 1.7.3. Clearing statistics resets the counters for all keys, including removed keys, and keeps the preferred key.
