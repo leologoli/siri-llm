@@ -141,6 +141,8 @@ Surge, Loon and Stash provide five separate fields, `OpenAIKey` and `OpenAIKey2`
 
 The Surge panel and the OpenAI card on the web overview number unique keys from 1 in their configured order. Each key number is paired with the last four characters of the saved key on the panels and in the editor. Keys of four characters or fewer have no visible suffix. The current key is the one tried first on the next call. Key counts follow each key when you reorder the list.
 
+Save your changes, then tap Test beside a key on the OpenAI card in the web overview. The row shows the result and elapsed time. The test sends one short, potentially billable request to the configured OpenAI chat model. It counts toward that key’s statistics and never retries, switches keys or changes the preferred key. A failure shows the HTTP status or a short error. This tests access to the chat model only. It does not check image permissions.
+
 Each completed OpenAI request counts separately, including retries, connection tests, model lists and image calls. Failures are part of the request count and include network errors, HTTP errors, malformed and empty responses. If Key 1 fails and Key 2 succeeds, both get one request and only Key 1 gets a failure. Refresh on the web card reads local data. The Surge refresh button still runs a connection test.
 
 Counts start locally with version 1.7.3. Clearing statistics resets the counters for all keys, including removed keys, and keeps the preferred key.

@@ -21,7 +21,7 @@ export function client(boot) {
 	const app = document.getElementById("app");
 	const layer = document.getElementById("layer");
 	const tool = boot.app || "Surge";
-	/** 面板之外的另一份配置：Surge 的模块参数、Loon 的插件参数、Stash 的覆写参数；Quantumult X 和 Shadowrocket 没有，退回内置默认值 */
+	/** 各平台的默认设置来源 */
 	const source = {
 		Surge: { name: "模块参数", reset: "改用 Surge 模块参数里填的值" },
 		Loon: { name: "插件参数", reset: "改用 Loon 插件参数里填的值" },
@@ -35,7 +35,7 @@ export function client(boot) {
 	let saving = false;
 	let toastTimer = 0;
 	/** 只属于界面的临时状态 */
-	const ui = { page: "overview", keyRows: null, open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
+	const ui = { page: "overview", keyRows: null, keyTests: [], open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
 	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
@@ -134,7 +134,7 @@ export function client(boot) {
 	const fieldName = (id, field) => "Custom_" + id + "_" + field;
 	const idsOf = read => read("CustomIds").split(",").filter(Boolean);
 	const formatInfo = id => view.formats.find(item => item.id === id) || view.formats[0];
-	/** 一份自定义服务商，整理成和内置服务商差不多的样子（read 决定读草稿 val 还是读已保存的 saved）。OpenAI 兼容和 Responses 格式的能画图 */
+	/** 将草稿或已保存的自定义服务商转为内置格式。 */
 	const customItem = (id, read) => {
 		const format = read(fieldName(id, "Format")) || "openai";
 		return { id: "custom:" + id, cid: id, custom: true, label: read(fieldName(id, "Name")) || "未命名服务商", arg: "Custom_" + id + "_", model: "", format, image: format === "openai" || format === "responses" ? { model: "" } : null };
@@ -446,16 +446,36 @@ export function client(boot) {
 		);
 	};
 
+	async function testKey(index) {
+		const tests = ui.keyTests;
+		if (tests[index]?.busy) return;
+		tests[index] = { busy: true };
+		renderOne("keyStats");
+		const result = await api("test-key", { index, revision: view.keyEditor.revision });
+		if (!view || tests !== ui.keyTests) return;
+		tests[index] = result;
+		renderOne("keyStats");
+		reloadStatus();
+	}
+
 	const keyStatsCard = () => {
 		const usage = view.keyStats;
 		if (!usage) return null;
 		return card(
-			{ title: "OpenAI 密钥", hint: "按实际请求统计，含重试和测试。", action: linkButton("刷新", reloadStatus) },
-			list(usage.items.map(({ requests, failures, tail }, i) => row(
-				keyLabel("Key " + (i + 1), tail),
-				i + 1 === usage.current ? badge("当前", "accent") : null,
-				h("span", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
-			))),
+			{ title: "OpenAI 密钥", hint: "仅用所选密钥测试 " + (saved("OpenAIModel") || "默认对话模型") + "，计入统计，可能收费。", action: linkButton("刷新", reloadStatus) },
+			list(usage.items.map(({ requests, failures, tail }, i) => {
+				const r = ui.keyTests[i];
+				const title = "Key " + (i + 1);
+				return row(
+					keyLabel(title, tail),
+					i + 1 === usage.current ? badge("当前", "accent") : null,
+					grow(
+						h("div", { class: "value" }, "请求 " + requests + SEP, h("span", { class: failures ? "bad" : "" }, "失败 " + failures)),
+						r && !r.busy ? h("div", { class: "value " + (r.ok ? "good" : "bad"), "aria-live": "polite" }, r.ok ? "成功" : "失败 " + r.error, r.ms == null ? "" : SEP + seconds(r.ms)) : null,
+					),
+					h("button", { type: "button", class: "link", "aria-label": "测试 " + title, disabled: r?.busy, onclick: () => testKey(i) }, r?.busy ? "测试中" : "测试"),
+				);
+			})),
 		);
 	};
 
@@ -1064,7 +1084,7 @@ export function client(boot) {
 		);
 	}
 
-	/** 只重画一张卡片（不打断别处正在输入的内容）；这张卡片不在当前页面、或者页面已经过期时什么也不做 */
+	/** 只刷新当前页的指定卡片。 */
 	function renderOne(id) {
 		if (view) slots.get(id)?.replaceChildren(build(id));
 	}
@@ -1129,6 +1149,7 @@ export function client(boot) {
 			return toast(result.error, "bad");
 		}
 		view = result;
+		ui.keyTests = [];
 		draft = {};
 		ui.keyRows = null;
 		ui.promptMode = {};
@@ -1148,16 +1169,20 @@ export function client(boot) {
 
 	// ---------- 操作 ----------
 
-	/** 把接口返回的运行信息放进 view，并重画受影响的卡片（不动设置项，不打断正在输入的内容） */
+	/** 更新运行信息，保留设置草稿。 */
 	function applyRuntime(result) {
+		if (view.keyEditor.revision !== result.keyEditor.revision) return toast("密钥列表已更新，请重新打开面板。", "bad");
 		Object.assign(view, { status: result.status, config: result.config, stats: result.stats, keyStats: result.keyStats, history: result.history });
 		for (const id of ["hero", "keyStats", "stats", "takeover", "history"]) renderOne(id);
 		chrome.header.replaceChildren(...headerKids());
 	}
 
+	let refreshId = 0;
 	async function reloadStatus() {
+		const id = ++refreshId;
+		const tests = ui.keyTests;
 		const result = await api("state");
-		if (result.ok && view) applyRuntime(result);
+		if (result.ok && view && id === refreshId && tests === ui.keyTests) applyRuntime(result);
 	}
 
 	async function refreshBalance() {
@@ -1205,6 +1230,7 @@ export function client(boot) {
 		const result = await api("clear-stats");
 		if (!result.ok) return toast(result.error, "bad");
 		ui.testResult = null;
+		ui.keyTests = [];
 		applyRuntime(result);
 		toast("已清除");
 	}
@@ -1214,6 +1240,7 @@ export function client(boot) {
 		const result = await api("reset");
 		if (!result.ok) return toast(result.error, "bad");
 		view = result;
+		ui.keyTests = [];
 		draft = {};
 		ui.keyRows = null;
 		ui.promptMode = {};

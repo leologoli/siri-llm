@@ -120,7 +120,7 @@ export async function fetchWithKeys(source, request, single = fetchWithRetry, no
 	if (source.provider !== "openai" || !source.key) return single(request);
 	if (!keys) {
 		const send = req => sendOpenAI(req, source.key);
-		return single === fetchWithRetry ? fetchWithRetry(request, now, wait, send) : send(request);
+		return single === fetchWithRetry && !source.singleAttempt ? fetchWithRetry(request, now, wait, send) : send(request);
 	}
 	const deadline = now() + request.timeout * 1000;
 	const preference = keyPreference(keys);

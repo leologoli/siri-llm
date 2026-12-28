@@ -10,14 +10,14 @@ import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
 import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
 import { clearKeyStats, fingerprint, keyTail, openAIKeyStats } from "./key-cache.mjs";
-import { failureText } from "./llm.mjs";
+import { callModel, failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
 import { readState, recordTest, resetStats } from "./state.mjs";
-import { testModel } from "./test-model.mjs";
+import { PING, testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
 import { isGeminiURL } from "./urls.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
@@ -169,12 +169,17 @@ export function buildView() {
 // 页面只收到数量、尾号和版本号。保留的行用原下标引用，替换和新增的行才提交密钥。
 const keyEditor = keys => ({ count: keys.length, tails: keys.map(keyTail), revision: fingerprint(keys.join("|")) });
 
+function checkedKeys(args, revision) {
+	const keys = openAIKeys(args.OpenAIKey ?? "");
+	if (revision !== keyEditor(keys).revision) throw new ApiError("密钥列表已更新，请刷新页面后重试。", 409);
+	return keys;
+}
+
 function panelValues(input, args) {
 	const change = input?.OpenAIKey;
 	if (!change || typeof change !== "object" || Array.isArray(input)) return normalizeValues(input);
-	const keys = openAIKeys(args.OpenAIKey ?? "");
 	if (!Array.isArray(change.rows)) throw new ApiError("密钥列表格式不对。");
-	if (change.revision !== keyEditor(keys).revision) throw new ApiError("密钥列表已更新，请刷新页面后重试。", 409);
+	const keys = checkedKeys(args, change.revision);
 	const next = change.rows.map((entry, index) => {
 		if (Number.isInteger(entry) && entry >= 0 && entry < keys.length) return keys[entry];
 		if (typeof entry !== "string" || !entry.trim() || /[|,\uFF0C\r\n]/.test(entry)) throw new ApiError(`Key ${index + 1} 请只填一把密钥。`);
@@ -242,6 +247,26 @@ async function test({ values, prompt }) {
 	const { reply, sources, ...result } = await testModel(cfg, { ...(text && { text }), timeout: Math.min(cfg.timeout, WAIT.test) });
 	recordTest(result);
 	return { ok: result.ok, label: cfg.label, model: cfg.model, ms: result.ms, ...(result.ok ? { reply, ...(sources && { sources }) } : { error: result.error }) };
+}
+
+/** 仅用指定的已保存密钥，既不读写优先位置，也不回传上游正文或网络错误原文。 */
+async function testKey({ index, revision }) {
+	const args = loadArgs();
+	const keys = checkedKeys(args, revision);
+	if (!Number.isInteger(index) || index < 0 || index >= keys.length) throw new ApiError("密钥编号无效。");
+	const { OpenAIModel, Timeout, Policy } = args;
+	const cfg = resolveConfig({ Provider: "openai", OpenAIKey: keys[index], OpenAIModel, Timeout, Policy });
+	const started = Date.now();
+	let error;
+	try {
+		const reply = await callModel({ ...cfg, singleAttempt: true }, [{ role: "user", parts: [{ type: "text", text: PING }] }], { system: "", timeout: Math.min(cfg.timeout, WAIT.test) });
+		if (!reply.text.trim()) error = "回答为空";
+	} catch (e) {
+		const status = Number(e.status);
+		const hint = { 401: " 鉴权失败", 403: " 访问受限", 404: " 模型或接口不可用", 429: " 限流或额度不足" };
+		error = Number.isInteger(status) && status >= 100 && status < 600 ? "HTTP " + status + (hint[status] || "") : "网络或响应异常";
+	}
+	return { ok: !error, error, ms: Date.now() - started };
 }
 
 /**
@@ -312,6 +337,7 @@ const ACTIONS = {
 	state: () => buildView(),
 	save,
 	test,
+	"test-key": testKey,
 	models,
 	draw,
 	balance,

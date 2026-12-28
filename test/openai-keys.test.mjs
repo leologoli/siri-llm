@@ -221,3 +221,86 @@ test("同尾号的两把密钥按编号分别统计，切换后当前编号和�
 	assert.doesNotMatch(content, /sk-private|ZT!x/);
 	assert.doesNotMatch(JSON.stringify([...surge.store]), /9Zx8|ZT!x/);
 });
+
+test("网页逐把测试只发一次，区分同尾号的密钥，不影响日常优先顺序", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "firstSecret1234", OpenAIKey3: "secondSecret1234", OpenAIModel: "saved-model", WebSearch: "1", SystemPrompt: "privatePrompt" } });
+	const title = "OpenAI 密钥";
+	const row = i => panel.row(title, "Key " + i);
+	const button = i => row(i).querySelector("button");
+	const calls = stubHttp(t, "post", (request, done, n) => {
+		if (n === 1 || n === 3) return respond(done, 401, { error: { message: request.headers.Authorization } });
+		respond(done, 200, { output: [{ type: "message", content: request.headers.Authorization }] });
+	});
+	panel.button("测试连接").click();
+	await panel.settle();
+	assert.equal(row(2).querySelector(".badge").textContent, "当前");
+	assert.equal(button(1).textContent, "测试");
+	button(1).click();
+	assert.equal(button(1).disabled, true);
+	assert.equal(button(2).textContent, "测试");
+	await panel.settle();
+	assert.match(row(1).textContent, /失败 HTTP 401 鉴权失败 · [\d.]+ 秒/);
+	assert.equal(panel.value(title, "Key 1"), "请求 2 · 失败 2");
+	assert.equal(panel.value(title, "Key 2"), "请求 1 · 失败 0");
+	button(1).click();
+	await panel.settle();
+	assert.match(row(1).textContent, /成功 · [\d.]+ 秒/);
+	assert.doesNotMatch(row(1).textContent, /HTTP 401/);
+	assert.equal(row(2).querySelector(".badge").textContent, "当前");
+	assert.equal(panel.value(title, "Key 1"), "请求 3 · 失败 2");
+	assert.doesNotMatch(panel.section(title).textContent + JSON.stringify(panel.calls), /firstSecret|secondSecret/);
+	assert.equal(JSON.parse(calls[2].body).model, "saved-model");
+	assert.doesNotMatch(calls[2].body, /privatePrompt|web_search/);
+	panel.button("测试连接").click();
+	await panel.settle();
+	assert.deepEqual(auth(calls), [1, 2, 1, 1, 2].map(i => i === 1 ? "Bearer firstSecret1234" : "Bearer secondSecret1234"));
+});
+
+test("逐把测试拒绝过期或无效编号，忽略外部地址、草稿和自定义测试内容", async t => {
+	globalThis.$argument = 'Provider="relay"&RelayURL="https://example.org"&RelayKey="relaySecret"&RelayModel="other"&ImageProvider="openai"&OpenAIKey="primary"&OpenAIKey2="backup"';
+	const state = () => handleApi("state", "");
+	const { revision } = (await state()).keyEditor;
+	const probe = index => handleApi("test-key", JSON.stringify({ index, revision, prompt: "privatePrompt", values: { Provider: "relay", OpenAIKey: "otherKey" } }));
+	const calls = stubHttp(t, "post", (request, done, n) => {
+		if (n === 1) return respond(done, 503, { error: { message: request.headers.Authorization } });
+		if (n === 2) return done("connection reset: backup");
+		if (n === 3) return done("timeout");
+		respond(done, 200, n === 4 ? {} : { output: [{ type: "message", content: "backup" }] });
+	});
+	for (const index of [-1, 2, 0.3, "0", null, undefined]) await assert.rejects(probe(index), /编号/);
+	assert.equal(calls.length, 0);
+	for (let i = 0; i < 5; i++) {
+		const result = await probe(1);
+		assert.equal(result.ok, i === 4);
+		assert.equal(calls.length, i + 1);
+		assert.doesNotMatch(JSON.stringify(result), /backup|primary|relaySecret/);
+	}
+	assert.ok(calls.every(r => r.url === "https://api.openai.com/v1/responses" && r.headers.Authorization === "Bearer backup" && !r.body.includes("privatePrompt")));
+	assert.deepEqual((await state()).keyStats, { current: 1, items: [{ requests: 0, failures: 0, tail: "…mary" }, { requests: 5, failures: 4, tail: "…ckup" }] });
+	await handleApi("save", JSON.stringify({ set: { OpenAIKey: "backup|primary" } }));
+	await assert.rejects(probe(1), error => error.status === 409);
+	assert.equal(calls.length, 5);
+});
+
+test("多行可以同时测试，后点的先完成也不会串行或覆盖结果，清除统计会移除结果", async t => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "first|second" } });
+	const title = "OpenAI 密钥";
+	const row = i => panel.row(title, "Key " + i);
+	const calls = stubHttp(t, "post", (_, done, n) => setTimeout(() => respond(done, n === 1 ? 429 : 200, answer), n === 1 ? 25 : 0));
+	const first = row(1).querySelector("button");
+	first.click();
+	first.click();
+	row(2).querySelector("button").click();
+	await panel.settle();
+	assert.deepEqual(auth(calls), ["Bearer first", "Bearer second"]);
+	assert.match(row(1).textContent, /HTTP 429/);
+	assert.match(row(2).textContent, /成功 ·/);
+	assert.equal(panel.value(title, "Key 1"), "请求 1 · 失败 1");
+	assert.equal(panel.value(title, "Key 2"), "请求 1 · 失败 0");
+	panel.cardButton("维护", "清除统计").click();
+	panel.answer("清除");
+	await panel.settle();
+	panel.go("概览");
+	await panel.settle();
+	assert.doesNotMatch(panel.section(title).textContent, /HTTP 429|成功 ·/);
+});

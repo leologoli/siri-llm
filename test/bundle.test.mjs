@@ -272,6 +272,15 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	await panel.settle();
 	assert.equal(JSON.parse(surge.store.get("SiriLLMSettings")).OpenAIKey, "oldSecretA|replaceSecret|addedSecret");
 	assert.doesNotMatch(panel.dump(), /oldSecret|replaceSecret|addedSecret/);
+	surge.route = url => url.replace("https://api.openai.com", up.url);
+	panel.go("概览");
+	await panel.settle();
+	panel.row("OpenAI 密钥", "Key 3").querySelector("button").click();
+	await panel.settle();
+	assert.equal(up.requests.at(-1).headers.authorization, "Bearer addedSecret");
+	assert.match(panel.row("OpenAI 密钥", "Key 3").textContent, /请求 1 · 失败 0成功/);
+	assert.equal(panel.row("OpenAI 密钥", "Key 1").querySelector(".badge").textContent, "当前");
+	assert.doesNotMatch(panel.dump(), /oldSecret|replaceSecret|addedSecret/);
 });
 
 test("设置面板（打包后）：没有令牌或令牌错误时页面给 403、接口给 401；不是同站发起的请求给 403", async () => {
