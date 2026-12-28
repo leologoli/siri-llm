@@ -1,6 +1,7 @@
 import { USER_AGENT } from "./constants.mjs";
 import { fetch, wait } from "./deps.mjs";
 import { headerOf } from "./headers.mjs";
+import { keyPreference } from "./key-cache.mjs";
 import { log } from "./log.mjs";
 import { describeNow } from "./now.mjs";
 import { DEFAULT_AZURE_VERSION } from "./urls.mjs";
@@ -83,11 +84,14 @@ export async function fetchWithKeys(source, request, single = fetchWithRetry, no
 	const { keys } = source;
 	if (source.provider !== "openai" || !keys) return single(request);
 	const deadline = now() + request.timeout * 1000;
+	const preference = keyPreference(keys);
 	let reason;
-	for (const [index, key] of keys.entries()) {
+	for (let attempt = 0; attempt < keys.length; attempt++) {
+		const index = (preference.start + attempt) % keys.length;
+		const key = keys[index];
 		const left = Math.floor((deadline - now()) / 1000);
 		if (left < 1) break;
-		const remaining = keys.length - index;
+		const remaining = keys.length - attempt;
 		// 备用密钥每把预留至多 10 秒，时间不足时均分。
 		const timeout = Math.max(1, Math.floor(left / remaining), left - 10 * (remaining - 1));
 		const headers = { ...request.headers, Authorization: `Bearer ${key}` };
@@ -100,7 +104,8 @@ export async function fetchWithKeys(source, request, single = fetchWithRetry, no
 			continue;
 		}
 		const status = Number(response.status);
-		if (status >= 200 && status < 300) return response;
+		// HTTP 200 也可能是错误或空响应。调用方解析成功后再记住这把密钥。
+		if (status >= 200 && status < 300) return { ...response, rememberKey: () => preference.remember(index) };
 		const keyError = [400, 404].includes(status) && /"(?:model_not_found|billing_hard_limit_reached|insufficient_quota|invalid_api_key)"/.test(response.body);
 		if (!keyError && ![401, 402, 403, 408, 429].includes(status) && status < 500) return response;
 		reason = `HTTP ${status}`;
@@ -541,5 +546,7 @@ export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeou
 	} catch (error) {
 		throw new UpstreamError(`连不上模型服务：${failureText(error)}`);
 	}
-	return parseResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	const result = parseResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	if (result.text.trim() || result.toolCalls.length) response.rememberKey?.();
+	return result;
 }

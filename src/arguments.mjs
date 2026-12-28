@@ -9,7 +9,7 @@ import { DEFAULT_PROVIDER, PROVIDERS } from "./providers.mjs";
 const official = id => {
 	const { arg, label, model } = PROVIDERS[id];
 	return [
-		{ name: `${arg}Key`, value: "", desc: [`[${label}] 密钥`, "在官方开发者平台创建，网页版的订阅登录不能用。", ...(id === "openai" ? ["多把密钥用 | 分隔，失败时按顺序切换。"] : [])] },
+		{ name: `${arg}Key`, value: "", desc: [`[${label}] 密钥`, "在官方开发者平台创建，网页版的订阅登录不能用。", ...(id === "openai" ? ["多把密钥用 | 分隔，优先用上次成功的，失败后按顺序循环切换。"] : [])] },
 		{ name: `${arg}Model`, value: model, desc: [`[${label}] 模型名称`, "改成你的账号能用的模型。"] },
 	];
 };

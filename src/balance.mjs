@@ -1,5 +1,6 @@
 import { USER_AGENT } from "./constants.mjs";
 import { fetch } from "./deps.mjs";
+import { fingerprint } from "./key-cache.mjs";
 import { failureText } from "./llm.mjs";
 import { log } from "./log.mjs";
 import { readState, saveBalance } from "./state.mjs";
@@ -37,17 +38,6 @@ const SOURCES = {
 		},
 	},
 };
-
-/**
- * 密钥的指纹，用来判断缓存的余额是不是这把密钥的。只存指纹，不存密钥本身。
- * @param {string} key 密钥
- * @returns {string} 十六进制指纹
- */
-function fingerprint(key) {
-	let hash = 5381;
-	for (let i = 0; i < key.length; i++) hash = ((hash << 5) + hash + key.charCodeAt(i)) | 0;
-	return (hash >>> 0).toString(16);
-}
 
 /** 缓存的余额属于哪个账号：服务商 + 密钥指纹 */
 const balanceId = cfg => `${cfg.provider}:${fingerprint(cfg.key)}`;

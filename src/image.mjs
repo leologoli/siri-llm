@@ -195,7 +195,9 @@ async function requestImage(image, prompt, { timeout, policy, images = [] }) {
 	} catch (error) {
 		throw new UpstreamError(`连不上画图服务：${failureText(error)}`);
 	}
-	return parseImageResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	const result = parseImageResponse(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	response.rememberKey?.();
+	return result;
 }
 
 /**

@@ -654,7 +654,7 @@ export function client(boot) {
 		rows.push(thinking.slot);
 		rows.push(secretRow("密钥", item), clearKeyRow(item, "model"));
 		const thinkingNote = resolveThinkingSpec("chat", chatModel()).note;
-		const baseNote = item.id === "openai" ? "多把 API 密钥用 | 分隔，失败时按顺序切换。修改时请填入全部密钥。" : item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
+		const baseNote = item.id === "openai" ? "多把 API 密钥用 | 分隔。优先用上次成功的，失败后按顺序循环切换。修改时请填入全部密钥。" : item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
 		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
 	};
 

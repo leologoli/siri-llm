@@ -358,5 +358,10 @@ test("请求脚本（打包后）：首把 OpenAI 密钥失效后用第二把完
 	assert.equal(joinDeltas(parseFrames(out.response.body)).json.content, "备用密钥成功");
 	assert.deepEqual(up.requests.map(r => r.headers.authorization), ["Bearer demo-primary", "Bearer demo-backup"]);
 	assert.doesNotMatch(JSON.stringify([out, logs, [...surge.store]]), /demo-(primary|backup|unused)/);
+	// 新的脚本沙盒只能通过 Surge 本地存储知道上次用过哪把密钥。
+	const next = await runBundle("SiriLLM.request.js", { surge, body: ask, logs, argument });
+	assert.equal(joinDeltas(parseFrames(next.response.body)).json.content, "备用密钥成功");
+	assert.deepEqual(up.requests.slice(2).map(r => r.headers.authorization), ["Bearer demo-backup"]);
+	assert.doesNotMatch(JSON.stringify([next, logs, [...surge.store]]), /demo-(primary|backup|unused)/);
 	assert.equal(surge.done.length, 1);
 });

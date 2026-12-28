@@ -10,6 +10,8 @@ import { readSettings } from "../src/settings.mjs";
 import { handleApi } from "../src/web-api.mjs";
 import { stubHttp } from "./helpers.mjs";
 
+test.beforeEach(() => surge.reset());
+
 const config = OpenAIKey => resolveConfig({ Provider: "openai", ImageProvider: "openai", OpenAIKey });
 const auth = calls => calls.map(call => call.headers.Authorization);
 const respond = (done, status, body = {}) => done(null, { status, headers: {} }, JSON.stringify(body));
@@ -29,7 +31,6 @@ test("OpenAI 密钥按顺序去重，忽略空项和 Bearer，单密钥和中转
 });
 
 test("面板逐把校验、整体保存和清除，两种面板都只展示密钥数量", async () => {
-	surge.reset();
 	globalThis.$argument = 'Provider="openai"';
 	const save = OpenAIKey => handleApi("save", JSON.stringify({ set: { OpenAIKey } }));
 	const first = "a".repeat(250);
@@ -88,5 +89,66 @@ test("列模型和绘图也能自动切换，每次只发送当前密钥", async
 	const post = stubHttp(t, "post", (_, done, n) => n === 1 ? respond(done, 401) : respond(done, 200, { data: [{ b64_json: "QUJD" }] }));
 	assert.deepEqual(await listModels(cfg), ["m"]);
 	assert.deepEqual(await generateImage(cfg.image, "test", { timeout: 30 }), new Uint8Array([65, 66, 67]));
-	for (const calls of [get, post]) assert.deepEqual(auth(calls), ["Bearer first", "Bearer second"]);
+	assert.deepEqual(auth(get), ["Bearer first", "Bearer second"]);
+	assert.deepEqual(auth(post), ["Bearer second", "Bearer first"]);
+	await listModels(cfg);
+	assert.equal(auth(get).at(-1), "Bearer first");
+});
+
+test("从上次成功的密钥开始，故障时循环一轮，全失败不覆盖上次成功位置", async t => {
+	const cfg = config("aa|bb|cc");
+	let working = "bb";
+	const seen = stubHttp(t, "post", (req, done) => {
+		const ok = req.headers.Authorization === "Bearer " + working;
+		respond(done, ok ? 200 : 401, ok ? answer : {});
+	});
+	const order = () => auth(seen.splice(0));
+	await callModel(cfg, []);
+	assert.deepEqual(order(), ["Bearer aa", "Bearer bb"]);
+	await callModel(cfg, []);
+	assert.deepEqual(order(), ["Bearer bb"]);
+	working = "cc";
+	await callModel(cfg, []);
+	assert.deepEqual(order(), ["Bearer bb", "Bearer cc"]);
+	working = "";
+	await assert.rejects(callModel(cfg, []), /401/);
+	assert.deepEqual(order(), ["Bearer cc", "Bearer aa", "Bearer bb"]);
+	working = "aa";
+	await callModel(cfg, []);
+	assert.deepEqual(order(), ["Bearer cc", "Bearer aa"]);
+	await callModel(cfg, []);
+	assert.deepEqual(order(), ["Bearer aa"]);
+});
+
+test("变更密钥列表或顺序时从头开始，空项和重复项不影响已记住的位置", async t => {
+	const seen = stubHttp(t, "post", (_, done, n) => respond(done, [1, 4].includes(n) ? 401 : 200, answer));
+	await callModel(config("aa|bb|cc"), []);
+	await callModel(config(" aa |bb|bb||cc"), []);
+	await callModel(config("cc|bb|aa"), []);
+	await callModel(config("dd|bb|aa"), []);
+	assert.deepEqual(auth(seen), ["Bearer aa", "Bearer bb", "Bearer bb", "Bearer cc", "Bearer bb", "Bearer dd"]);
+});
+
+test("HTTP 200 中的错误和空回答不替换原本成功的密钥", async t => {
+	const cfg = config("aa|bb|cc");
+	const seen = stubHttp(t, "post", (_, done, n) => {
+		if ([1, 3, 5].includes(n)) return respond(done, 401);
+		if (n === 4) return respond(done, 200, { error: { message: "failed" } });
+		respond(done, 200, n === 6 ? {} : answer);
+	});
+	await callModel(cfg, []);
+	await assert.rejects(callModel(cfg, []), /failed/);
+	assert.equal((await callModel(cfg, [])).text, "");
+	await callModel(cfg, []);
+	assert.deepEqual(auth(seen), ["Bearer aa", "Bearer bb", "Bearer bb", "Bearer cc", "Bearer bb", "Bearer cc", "Bearer bb"]);
+});
+
+test("读取或保存密钥位置失败时，请求仍能成功", async t => {
+	const store = globalThis.$persistentStore;
+	const fail = () => { throw new Error("unavailable"); };
+	t.mock.method(store, "read", fail);
+	t.mock.method(store, "write", fail);
+	const seen = stubHttp(t, "post", (_, done, n) => respond(done, n === 1 ? 401 : 200, answer));
+	assert.equal((await callModel(config("aa|bb"), [])).text, "pong");
+	assert.deepEqual(auth(seen), ["Bearer aa", "Bearer bb"]);
 });

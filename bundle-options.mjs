@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { ARGUMENTS } from "./src/arguments.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
@@ -27,4 +28,13 @@ export const bundleOptions = {
 	tsconfigRaw: { compilerOptions: { alwaysStrict: true } },
 	// 设置面板的「关于」里显示版本号（src/web-api.mjs 里读它）
 	define: { __SIRI_LLM_VERSION__: JSON.stringify(version) },
+	// 运行时只有设置面板使用参数表。安装说明只用于生成各平台配置，不必打包进脚本。
+	plugins: [{
+		name: "panel-defaults",
+		setup(build) {
+			build.onLoad({ filter: /[\\/]src[\\/]arguments\.mjs$/ }, () => ({
+				contents: `export const ARGUMENTS = ${JSON.stringify(ARGUMENTS.map(({ name, value }) => ({ name, value })))};`,
+			}));
+		},
+	}],
 };

@@ -6,7 +6,7 @@
 #!loon_version=3.5.1(978)
 #!homepage=https://github.com/SirilLM/siri-llm
 #!icon=https://raw.githubusercontent.com/SirilLM/siri-llm/main/icons/siri-llm.png
-#!date=2026-12-28 14:52:38
+#!date=2026-12-28 14:56:53
 
 [Argument]
 Provider = select,"grok","claude","openai","gemini","deepseek","relay",tag=[对话] 现在用哪一家,desc=grok: Grok（xAI）；claude: Claude（Anthropic）；openai: ChatGPT（OpenAI）；gemini: Gemini（Google）；deepseek: DeepSeek；relay: 普通中转（OpenAI 兼容）；想换一家，只改这一项。
@@ -14,7 +14,7 @@ GrokKey = input,"",tag=[Grok] 密钥,desc=在官方开发者平台创建，网�
 GrokModel = input,"grok-4.7",tag=[Grok] 模型名称,desc=改成你的账号能用的模型。
 ClaudeKey = input,"",tag=[Claude] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
 ClaudeModel = input,"claude-sonnet-5-5",tag=[Claude] 模型名称,desc=改成你的账号能用的模型。
-OpenAIKey = input,"",tag=[ChatGPT] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。多把密钥用 | 分隔，失败时按顺序切换。
+OpenAIKey = input,"",tag=[ChatGPT] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。多把密钥用 | 分隔，优先用上次成功的，失败后按顺序循环切换。
 OpenAIModel = input,"gpt-6-luna",tag=[ChatGPT] 模型名称,desc=改成你的账号能用的模型。
 GeminiKey = input,"",tag=[Gemini] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
 GeminiModel = input,"gemini-3.5-flash-lite",tag=[Gemini] 模型名称,desc=改成你的账号能用的模型。

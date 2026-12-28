@@ -130,7 +130,8 @@ These are all OpenAI-compatible APIs. Set `Provider` to `relay`, and fill in the
 
 Choose the built-in ChatGPT provider (`Provider=openai`). Enter a single key or a list such as `sk-first|sk-second|sk-third` in the panel or in `OpenAIKey`. A saved panel value takes precedence over module arguments. The panel shows only the count for multiple keys. Enter the full list when editing it.
 
-- Each call starts with the first key, skips duplicates and empty entries, and stops on success. This covers chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation. Relay and custom provider settings are unchanged.
+- The first call starts with the first key. Later calls start with the last successful key and wrap around on failure. Each distinct nonempty key is tried at most once per round. If all attempts fail, the previous preference stays in place.
+- The preference stores just a list fingerprint and the successful position locally. Changing the list or its order starts selection from the first key. Chat, writing, vision, connection tests, model lists, and built-in OpenAI image generation share the preference. Relay and custom provider settings are unchanged.
 - Network failures, timeouts, HTTP 401, 402, 403, 408, 429, 5xx and specific 400 or 404 errors for invalid keys, exhausted quota or unavailable models trigger failover. Other request validation errors return immediately.
 - All attempts share one timeout budget. A timed-out request may still run on the server and incur charges alongside the next attempt. Keys sharing a project may also share quota limits.
 

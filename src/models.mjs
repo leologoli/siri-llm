@@ -92,7 +92,9 @@ export async function listModelsWithMeta(source, { timeout = 15 } = {}) {
 	} catch (error) {
 		throw new UpstreamError(`连不上模型服务：${failureText(error)}`);
 	}
-	return parseModelsWithMeta(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	const result = parseModelsWithMeta(response.status, typeof response.body === "string" ? response.body : "", headerOf(response.headers, "content-type"));
+	if (result.models.length) response.rememberKey?.();
+	return result;
 }
 
 /**
